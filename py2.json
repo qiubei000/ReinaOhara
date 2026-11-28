@@ -325,6 +325,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
+    },
+    {
+      "key": "51cg.py",
+      "name": "51吃瓜",
+      "type": 3,
+      "api": "https://cdn.jsdelivr.net/gh/qiubei000/ReinaOhara@4e83c061fb551df18a12ff1022324928a2fc1080/51cg.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ]
 }
