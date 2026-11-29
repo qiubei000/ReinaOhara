@@ -335,6 +335,15 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "{\"cookie\": \"\"}"
+    },
+    {
+      "key": "91rebao.js",
+      "name": "91热爆",
+      "type": 3,
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/91rebao.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ]
 }
