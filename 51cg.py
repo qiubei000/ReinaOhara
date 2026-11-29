@@ -1,27 +1,32 @@
 # -*- coding: utf-8 -*-
 """
-51吃瓜 (51cg1.com) - 吃瓜爆料资讯站，Typecho + Mirages 主题，无登录，无 Cloudflare
-列表：首页 / (45 条)，翻页 /page/N/；分类 /category/<slug>/ (31 条/页)，翻页 /category/<slug>/N/
-搜索 /search/<词>/，翻页 /search/<词>/N/
-详情页 DPlayer 配置里有直链 m3u8： "video":{"url":"https://hls.ksfwni.cn/videos5/...m3u8?auth_key=..."}
-m3u8 是 AES-128 加密（EXT-X-KEY），FongMi 播放器原生支持；auth_key 有时效，
-所以 playerContent 每次现取详情页再返回，详情页给的链接只作展示
-合集帖（瓜友求瓜合集）本身没视频，正文是 8 条 /archives/ 链接，详情页把它们做成选集
-纯图文帖（吃瓜新闻等）没视频，详情页给正文图片 pics:// 图集 + 单张直链兜底
-镜像多，HOSTS 按顺序回退：51cg1.com（海外）-> 51cg61.cc -> t0.51cg61.cc
+51吃瓜 v3 候选版（未推 GitHub，仅供研究/测试）
+
+针对“手机上一直空白、连诊断卡都不出”的重写。结论见 research_notes/51cg-deep-study-20261128/report.md。
+相对之前版本的关键改动：
+1. 不再覆写 __init__（实例化阶段不做任何 ssl/opener 构造，排除实例化失败导致整站空白）。
+2. 主通道改用 requests（AVDB 在她手机上就是用 requests 跑通的；FongMi 自己的
+   base/spider.fetch 和下载 .py 文件的 app.py 也都是 requests），verify=False。
+3. 五路并行竞速（ThreadPoolExecutor，wowxxx 在她手机上就是这么并行取详情的）：
+   51cg1.com / www.51cg61.cc / t0.51cg61.cc 三个站名各一路 requests，
+   一路 妻社式 opener（CERT_NONE + cookie 罐，懒加载），
+   一路 DoH-IP：先用 DoH（dns.google / 1.1.1.1 / 8.8.8.8）拿到 51cg1.com 的真实 IP，
+   再直连 IP + Host 头，彻底绕开本机 DNS 解析——因为实测证明：DNS 解析一旦挂起，
+   任何 socket 超时/时限都拦不住它，调用会被壳子 30 秒超时杀掉，诊断卡也出不来。
+4. 全程总时限 25 秒（FongMi VOD 调用超时是 30 秒，见报告），超时必返回诊断卡。
+5. 诊断卡标题带【v3】标记，并记录每路的失败原因；如果她看到的卡没有 v3，
+   说明手机上跑的还不是这个文件。
+解析/详情/播放逻辑与之前实测通过的版本一致。
 """
-import gzip
-import http.cookiejar
 import re
-import ssl
 import time
 import urllib.parse
 import urllib.request
-import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from base.spider import Spider as BaseSpider
 
-# 诊断用：最近一次失败记录，列表为空时当成一张卡显示出来
+_VERSION = 'v3'
 _DIAG = {'fetch': '', 'parse': ''}
 
 
@@ -29,8 +34,9 @@ class Spider(BaseSpider):
     HOSTS = ['https://51cg1.com', 'https://www.51cg61.cc', 'https://t0.51cg61.cc']
     UA = ('Mozilla/5.0 (Linux; Android 14; Redmi K70) AppleWebKit/537.36 '
           '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36')
-    # 单次列表调用最多花的时间（秒）。站本身现在一次要 6-8 秒，9 秒太紧会把能成的也砍掉。
-    DEADLINE = 15
+    # 总时限：必须小于 FongMi 的 30 秒 VOD 调用超时，超时必返回诊断卡
+    DEADLINE = 25
+    ATTEMPT_TIMEOUT = 12
 
     CATS = [
         ('home', '首页推荐', '/'),
@@ -64,34 +70,47 @@ class Spider(BaseSpider):
     def getName(self):
         return '51吃瓜'
 
-    def __init__(self):
-        # 照人家能跑的写法：自建 opener，SSL 校验关掉，带 cookie 罐。
-        # 默认的 urlopen 在 FongMi 里连这几个站会挂起，这就是之前空白的原因。
-        self._cache = {}
-        self.extend = ''
-        self.ctx = ssl.create_default_context()
-        self.ctx.check_hostname = False
-        self.ctx.verify_mode = ssl.CERT_NONE
-        self.cj = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.cj),
-            urllib.request.HTTPSHandler(context=self.ctx)
-        )
-
     def init(self, extend):
         pass
 
-    # ── HTTP ──────────────────────────────────────────────────
+    # -- 传输层 --
+    def _req(self, url, host_header=None, timeout=12):
+        """requests 取一次；成功返回 (text, None)，失败返回 (None, 原因)。"""
+        try:
+            import requests
+        except Exception as e:
+            return None, 'no requests: %s' % e
+        try:
+            try:
+                import urllib3
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+            except Exception:
+                pass
+            h = {'User-Agent': self.UA, 'Accept-Encoding': 'gzip'}
+            if host_header:
+                h['Host'] = host_header
+            else:
+                h['Referer'] = self.HOSTS[0] + '/'
+            r = requests.get(url, headers=h, timeout=timeout, verify=False)
+            if r.status_code == 200 and r.content:
+                r.encoding = 'utf-8'
+                return r.text, None
+            return None, 'HTTP %s' % r.status_code
+        except Exception as e:
+            return None, '%s: %s' % (type(e).__name__, str(e)[:100])
+
     def _gunzip(self, raw):
         if not raw:
             return b''
         if raw[:2] != b'\x1f\x8b':
             return raw
         try:
+            import gzip
             return gzip.decompress(raw)
         except Exception:
             pass
         try:
+            import zlib
             d = zlib.decompressobj(31)
             out = d.decompress(raw)
             out += d.flush()
@@ -99,11 +118,93 @@ class Spider(BaseSpider):
         except Exception:
             return b''
 
-    def _http(self, path):
-        """按 HOSTS 顺序回退；返回 (html, host)；失败返回 ('', HOSTS[0])
+    def _opener(self):
+        """妻社式 opener，懒加载：任何一步抛错都由调用方接住，不影响实例化。"""
+        if getattr(self, '_op', None) is None:
+            import http.cookiejar
+            import ssl
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            cj = http.cookiejar.CookieJar()
+            self._op = urllib.request.build_opener(
+                urllib.request.HTTPCookieProcessor(cj),
+                urllib.request.HTTPSHandler(context=ctx))
+        return self._op
 
-        自建 opener（SSL 校验关掉 + cookie 罐），每个地址最多试 2 次，
-        全程有总时限：超过 DEADLINE 秒就停下，保证调用能返回诊断而不是被壳子杀掉。
+    def _opener_fetch(self, url, timeout=12):
+        try:
+            op = self._opener()
+            req = urllib.request.Request(url, headers={
+                'User-Agent': self.UA,
+                'Accept-Encoding': 'gzip',
+                'Referer': self.HOSTS[0] + '/',
+            }, method='GET')
+            with op.open(req, timeout=timeout) as r:
+                raw = r.read()
+                enc = (r.headers.get('Content-Encoding') or '').lower()
+                if raw[:2] == b'\x1f\x8b' or enc == 'gzip':
+                    raw = self._gunzip(raw)
+                return raw.decode('utf-8', 'ignore'), None
+        except Exception as e:
+            part = getattr(e, 'partial', None)
+            if part:
+                try:
+                    body = self._gunzip(part).decode('utf-8', 'ignore')
+                    if body:
+                        return body, None
+                except Exception:
+                    pass
+            return None, '%s: %s' % (type(e).__name__, str(e)[:100])
+
+    def _doh_ips(self, domain):
+        """用 DoH 拿域名的 A 记录；返回 IP 列表（可能为空）。"""
+        try:
+            import requests
+        except Exception:
+            return []
+        queries = [
+            ('https://dns.google/resolve?name=%s&type=A' % domain, None),
+            ('https://1.1.1.1/dns-query?name=%s&type=A' % domain,
+             {'Host': 'cloudflare-dns.com', 'Accept': 'application/dns-json'}),
+            ('https://8.8.8.8/resolve?name=%s&type=A' % domain,
+             {'Host': 'dns.google'}),
+        ]
+        for url, extra in queries:
+            try:
+                h = {'User-Agent': self.UA}
+                if extra:
+                    h.update(extra)
+                r = requests.get(url, headers=h, timeout=8, verify=False)
+                data = r.json()
+                ips = [a.get('data') for a in data.get('Answer', [])
+                       if a.get('type') == 1 and a.get('data')]
+                if ips:
+                    return ips
+            except Exception:
+                continue
+        return []
+
+    def _doh_fetch(self, path):
+        """DoH 解析 51cg1.com 再直连 IP + Host 头，绕开本机 DNS。"""
+        ips = self._doh_ips('51cg1.com')
+        if not ips:
+            return None, 'DoH 无结果'
+        errs = []
+        for ip in ips[:2]:
+            body, err = self._req('https://%s%s' % (ip, path),
+                                  host_header='51cg1.com',
+                                  timeout=self.ATTEMPT_TIMEOUT)
+            if body:
+                return body, None
+            errs.append('%s: %s' % (ip, err))
+        return None, 'DoH-IP: ' + '; '.join(errs)
+
+    def _http(self, path, marker='<article'):
+        """五路并行竞速；返回 (html, host)，失败返回 ('', HOSTS[0])。
+
+        marker 是正文里必须出现的子串（列表页用 <article，详情页用 post-content），
+        只有带 marker 的响应才算成功，避免把错误页/拦截页当成正文。
         """
         if path.startswith('http'):
             urls = [path]
@@ -111,52 +212,51 @@ class Spider(BaseSpider):
             urls = [h + path for h in self.HOSTS]
         notes = []
         start = time.monotonic()
+
+        def remain():
+            return max(0.0, self.DEADLINE - (time.monotonic() - start))
+
+        jobs = []
         for url in urls:
-            for _ in range(2):
-                if time.monotonic() - start > self.DEADLINE:
-                    notes.append('超过 %ds 总时限，停止尝试' % self.DEADLINE)
-                    break
-                to = max(1, int(self.DEADLINE - (time.monotonic() - start)))
+            jobs.append(('req:' + url,
+                         lambda u=url: self._req(u, timeout=min(self.ATTEMPT_TIMEOUT, max(1, int(remain()))))))
+        jobs.append(('opener:' + urls[0],
+                     lambda: self._opener_fetch(urls[0], timeout=min(self.ATTEMPT_TIMEOUT, max(1, int(remain()))))))
+        jobs.append(('doh-ip', lambda: self._doh_fetch(path)))
+
+        ex = ThreadPoolExecutor(max_workers=len(jobs))
+        futs = {ex.submit(fn): label for label, fn in jobs}
+        try:
+            for fut in as_completed(futs, timeout=max(1.0, remain())):
+                label = futs[fut]
                 try:
-                    req = urllib.request.Request(url, headers={
-                        'User-Agent': self.UA,
-                        'Accept-Encoding': 'gzip',
-                        'Referer': self.HOSTS[0] + '/',
-                    }, method='GET')
-                    with self.opener.open(req, timeout=to) as r:
-                        raw = r.read()
-                        enc = (r.headers.get('Content-Encoding') or '').lower()
-                        if raw[:2] == b'\x1f\x8b' or enc == 'gzip':
-                            raw = self._gunzip(raw)
-                        body = raw.decode('utf-8', 'ignore')
-                        host = re.match(r'(https?://[^/]+)', url).group(1)
-                        notes.append('%s: opener OK, %d bytes' % (url, len(body)))
-                        _DIAG['fetch'] = ' | '.join(notes)
-                        return body, host
+                    body, err = fut.result()
                 except Exception as e:
-                    part = getattr(e, 'partial', None)
-                    if part:
-                        try:
-                            body = self._gunzip(part).decode('utf-8', 'ignore')
-                            if body:
-                                host = re.match(r'(https?://[^/]+)', url).group(1)
-                                notes.append('%s: partial %d bytes' % (url, len(body)))
-                                _DIAG['fetch'] = ' | '.join(notes)
-                                return body, host
-                        except Exception:
-                            pass
-                    notes.append('%s: %s: %s' % (url, type(e).__name__, str(e)[:120]))
-            if time.monotonic() - start > self.DEADLINE:
-                break
+                    body, err = None, '%s: %s' % (type(e).__name__, str(e)[:100])
+                if body and (marker is None or marker in body):
+                    notes.append('%s: OK %d bytes' % (label, len(body)))
+                    _DIAG['fetch'] = ' | '.join(notes)
+                    try:
+                        ex.shutdown(wait=False, cancel_futures=True)
+                    except Exception:
+                        pass
+                    return body, self.HOSTS[0]
+                notes.append('%s: %s' % (label, err or '空内容/无标记'))
+        except Exception as e:
+            notes.append('竞速截止: %s: %s' % (type(e).__name__, str(e)[:80]))
+        try:
+            ex.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
         _DIAG['fetch'] = ' | '.join(notes)
         return '', self.HOSTS[0]
 
     def _diag_item(self, where):
-        txt = '位置: %s\n拉取: %s\n解析: %s' % (where, _DIAG.get('fetch', ''),
-                                             _DIAG.get('parse', ''))
+        txt = '版本: %s\n位置: %s\n拉取: %s\n解析: %s' % (
+            _VERSION, where, _DIAG.get('fetch', ''), _DIAG.get('parse', ''))
         _DIAG['text'] = txt
         short = _DIAG.get('fetch', '')[:60]
-        return [{'vod_id': 'diag', 'vod_name': '诊断：列表为空（点开看原因）',
+        return [{'vod_id': 'diag', 'vod_name': '【%s】诊断：列表为空（点开看原因）' % _VERSION,
                  'vod_pic': '', 'vod_remarks': short}]
 
     @staticmethod
@@ -169,7 +269,7 @@ class Spider(BaseSpider):
              .replace('&gt;', '>'))
         return re.sub(r'\s+', ' ', s).strip()
 
-    # ── 列表 ──────────────────────────────────────────────────
+    # -- 列表 --
     def _parse_list(self, html):
         items = []
         seen = set()
@@ -269,7 +369,7 @@ class Spider(BaseSpider):
         return {'list': items, 'page': pg,
                 'pagecount': 9999, 'limit': 90, 'total': 999999}
 
-    # ── 详情 ──────────────────────────────────────────────────
+    # -- 详情 --
     def _video_urls(self, html):
         """返回 (主 m3u8, h265 m3u8)，都没有返回 (None, None)"""
         main = None
@@ -347,7 +447,7 @@ class Spider(BaseSpider):
                               'vod_play_from': '诊断',
                               'vod_play_url': '说明$diagplay'}]}
         pid = ids[0].split(':', 1)[1] if ':' in ids[0] else ids[0]
-        html, host = self._http('/archives/%s/' % pid)
+        html, host = self._http('/archives/%s/' % pid, marker='post-content')
         if not html:
             return {'list': []}
         m = re.search(r'<title>(.*?)</title>', html, re.S)
@@ -356,7 +456,6 @@ class Spider(BaseSpider):
         body = self._strip_ads(self._post_body(html))
         links = self._content_links(body, pid) if not main else []
         imgs = self._content_images(body)
-        # 正文简介：第一段文字
         content = self._clean(body)[:300]
         vod = {'vod_id': 'post:' + pid, 'vod_name': title, 'vod_content': content}
         pm = re.search(r'x-bg-loader-url="([^"]+)"', html)
@@ -388,7 +487,7 @@ class Spider(BaseSpider):
         vod['vod_play_url'] = '$$$'.join(urls)
         return {'list': [vod]}
 
-    # ── 播放 ──────────────────────────────────────────────────
+    # -- 播放 --
     def playerContent(self, flag, id, vipFlags):
         if id == 'diagplay':
             return {'parse': 0, 'url': '', 'header': {}}
@@ -400,7 +499,7 @@ class Spider(BaseSpider):
             h265 = len(parts) > 2 and parts[2] == 'h265'
         elif id.startswith('post:'):
             pid = id.split(':', 1)[1]
-        html, host = self._http('/archives/%s/' % pid)
+        html, host = self._http('/archives/%s/' % pid, marker='post-content')
         main, h265_url = self._video_urls(html)
         url = h265_url if (h265 and h265_url) else main
         if not url:
