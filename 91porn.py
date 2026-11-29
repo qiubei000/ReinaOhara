@@ -24,6 +24,14 @@
   urllib 默认 context 都 0.6~0.8 秒返回 200；requests 也已在她手机上由探针验证可用
 - 注意：站内用了每请求随机化的混淆 class 名（如 t5c85d8、ub13b0f），
   解析只用稳定结构标记（<bdi>、video-title、duration、thumb、Views:），绝不用那些 class 名
+- 作者：详情页的作者栏（中文“作者:”或英文“From:”，每次请求随机一种），
+  但游客看不到真名（显示“登录可见”/“Log in to view”），登录后才显示。
+  名字是 CSS 混淆的：<style>.xxx::before{content:attr(data-A)
+  attr(data-B)}</style>，真名拆成几段放在 span 的 data-* 属性里（class 名和
+  attr 名每次请求都随机）。detailContent 用 _author() 以整页唯一的
+  uprofile 链接为锚点，按 content 规则的顺序拼出名字，放到 vod_actor
+  （详情页的“演员”栏）；游客时显示“登录后可见”。列表页上站本身不显示
+  作者，所以列表不加（要加得每个视频多请求一次详情页）
 - Accept-Language: zh-CN 才能拿到中文标题，否则标题是英文翻译版
 """
 import re
@@ -191,6 +199,56 @@ class Spider(BaseSpider):
         sm = re.search(r"<source src='([^']+)'", dec)
         return sm.group(1) if sm else ''
 
+    # 作者：详情页的作者栏（中文“作者:”或英文“From:”，每次请求随机一种），
+    # 名字是 CSS 混淆的：<style>.xxx::before{content:attr(data-A)
+    # attr(data-B)}</style>，真名拆成几段放在 span 的 data-* 属性里（class 名
+    # 和 attr 名每次请求都随机）。整页只有一条 ::before 规则（但位置不定，
+    # 有时在作者栏旁，有时在页尾），也只有一个 uprofile 链接：规则全页搜，
+    # span 以 uprofile 为锚点找，按 content 规则的顺序拼出名字。游客时属性
+    # 里是“登录可见”/“Log in to view”（有时截断成“in to vi..”），返回
+    # “登录后可见”；登录后属性里应为真名。页里还有一段 title loader 脚本
+    # （2026-11-04/05），id/at/k 为空时不生效；若某视频的标题/作者改走
+    # 该脚本的编码下发，静态解析拿不到，需另解。
+    _AUTHOR_RULE = re.compile(
+        r'::before\s*\{\s*content\s*:\s*((?:attr\(data-[a-z0-9]+\)\s*)+)\}')
+    _AUTHOR_ATTR = re.compile(r'attr\((data-[a-z0-9]+)\)')
+
+    def _author(self, html):
+        try:
+            # 全页只有一条规则，位置不定，全页搜
+            rm = self._AUTHOR_RULE.search(html)
+            if not rm:
+                return ''
+            attrs = self._AUTHOR_ATTR.findall(rm.group(1))
+            if not attrs:
+                return ''
+            i = html.find('uprofile.php?UID=')
+            if i < 0:
+                return ''
+            win = html[max(0, i - 2500):i + 800]
+            tm = re.search(r'<[^>]*' + re.escape(attrs[0]) +
+                           r'="[^"]*"[^>]*>', win)
+            if not tm:
+                tm = re.search(r'<[^>]*' + re.escape(attrs[0]) +
+                               r'="[^"]*"[^>]*>', html)
+            if not tm:
+                return ''
+            tag = tm.group(0)
+            vals = []
+            for a in attrs:
+                vm = re.search(re.escape(a) + r'="([^"]*)"', tag)
+                if vm:
+                    vals.append(vm.group(1))
+            name = self._clean(' '.join(vals))
+            if not name:
+                return ''
+            compact = name.replace(' ', '')
+            if '登录' in compact or 'login' in compact.lower():
+                return '登录后可见'
+            return name
+        except Exception:
+            return ''
+
     def _detail_url(self, key):
         return self.HOST + '/view_video.php?viewkey=' + key
 
@@ -233,8 +291,10 @@ class Spider(BaseSpider):
                              ['热度 ' + views if views else '',
                               '收藏 ' + favs if favs else '',
                               '留言 ' + comments if comments else ''] if x)
+        author = self._author(html)
         return {'list': [{'vod_id': 'video:' + key, 'vod_name': title,
                           'vod_pic': pic, 'type_name': '视频',
+                          'vod_actor': author,
                           'vod_remarks': remarks,
                           'vod_content': content,
                           'vod_play_from': '$$$'.join(play_from),
