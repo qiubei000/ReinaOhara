@@ -1,25 +1,63 @@
 # -*- coding: utf-8 -*-
 """
-51吃瓜 最小探针（临时替换 51cg.py，只为定位故障，不含任何列表/解析逻辑）
+51吃瓜 v4（基于 v3 的解析/详情/播放逻辑，只换了传输层）
 
-只做一件事：用 requests 连一次首页 https://51cg1.com/（5 秒超时），
-把结果当成一张卡片返回。
-- 卡片出现且写着 200 + 字节数：FongMi 能连上这个站，问题在慢或在解析。
-- 卡片出现且写着失败原因：按卡片上的原因分流。
-- 卡片不出现：调用在 5 秒内就被杀了，或文件没加载（卡片标题带【探针】标记，
-  没看到【探针】就是文件没换过来）。
-
-正式版 v3 保存在 git commit d6747c2d 和 ~/workspace/51cg-v3-candidate.py，
-探针测完就恢复。
+探针已证实：她手机上的 FongMi 用 requests 一次直连就能拿到首页
+（200，226362 字节）。所以 v4 的传输层就是探针同款写法：
+顺序 requests，一站一站试，超时 6 秒，拿到带标记的正文就停。
+不要线程、不要 DoH、不要自建 opener——探针证明这些都不需要，
+而 v3 那套在她手机上一次都没返回过。
+新地址：图上“回家的路”最新地址 chigua.com（永久）已加入；
+51cge32.com（国内）只是 312 字节 JS 跳转页，爬虫用不了，没加。
+HOSTS 顺序：51cg1.com（探针已验证）→ chigua.com → 两个 51cg61.cc 镜像。
+诊断卡带【v4】标记。
 """
+import re
 import time
+import urllib.parse
 
 from base.spider import Spider as BaseSpider
 
+_VERSION = 'v4'
+_DIAG = {'fetch': '', 'parse': ''}
+
 
 class Spider(BaseSpider):
+    HOSTS = ['https://51cg1.com', 'https://chigua.com', 'https://www.51cg61.cc', 'https://t0.51cg61.cc']
     UA = ('Mozilla/5.0 (Linux; Android 14; Redmi K70) AppleWebKit/537.36 '
           '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36')
+    # 总时限：必须小于 FongMi 的 30 秒 VOD 调用超时，超时必返回诊断卡
+    DEADLINE = 25
+    ATTEMPT_TIMEOUT = 6
+
+    CATS = [
+        ('home', '首页推荐', '/'),
+        ('mrds', '每日大赛', '/category/mrds/'),
+        ('whhj', '网黄合集', '/category/whhj/'),
+        ('mrdg', '吃瓜榜单', '/category/mrdg/'),
+        ('qghj', '瓜友点播', '/category/qghj/'),
+        ('rdsj', '热门大瓜', '/category/rdsj/'),
+        ('bkdg', '必看大瓜', '/category/bkdg/'),
+        ('ysyl', '成人视频', '/category/ysyl/'),
+        ('lldd', '伦理道德', '/category/lldd/'),
+        ('gcjq', '国产视频', '/category/gcjq/'),
+        ('thjx', '探花精选', '/category/thjx/'),
+        ('xsxy', '学生校园', '/category/xsxy/'),
+        ('whhl', '网红黑料', '/category/whhl/'),
+        ('snsn', '骚男骚女', '/category/snsn/'),
+        ('whmx', '明星爆料', '/category/whmx/'),
+        ('hwcg', '海外吃瓜', '/category/hwcg/'),
+        ('rrcg', '人人吃瓜', '/category/rrcg/'),
+        ('ldcg', '领导干部', '/category/ldcg/'),
+        ('jpll', '软萌甜妹', '/category/jpll/'),
+        ('sjb', '竞技吃瓜', '/category/sjb/'),
+        ('qubk', '吃瓜看戏', '/category/qubk/'),
+        ('dcbq', '擦边撩骚', '/category/dcbq/'),
+        ('zzs', '性爱技巧', '/category/zzs/'),
+        ('cgxw', '吃瓜新闻', '/category/cgxw/'),
+        ('51djc', '51原创短剧', '/category/51djc/'),
+        ('yczq', '原创博主', '/category/yczq/'),
+    ]
 
     def getName(self):
         return '51吃瓜'
@@ -27,77 +65,319 @@ class Spider(BaseSpider):
     def init(self, extend):
         pass
 
-    def _probe(self):
-        """一次 requests 直连，返回 (标题, 详情文本)。"""
-        t0 = time.monotonic()
+    # -- 传输层 --
+    def _req(self, url, host_header=None, timeout=12):
+        """requests 取一次；成功返回 (text, None)，失败返回 (None, 原因)。"""
         try:
             import requests
         except Exception as e:
-            return ('【探针】requests 导入失败', 'requests 导入失败：%s: %s'
-                    % (type(e).__name__, str(e)[:200]))
+            return None, 'no requests: %s' % e
         try:
             try:
                 import urllib3
                 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             except Exception:
                 pass
-            r = requests.get('https://51cg1.com/', headers={
-                'User-Agent': self.UA,
-                'Accept-Encoding': 'gzip',
-            }, timeout=5, verify=False)
-            el = time.monotonic() - t0
-            body = r.content or b''
-            return ('【探针】首页 %s，%d 字节，%.1f 秒'
-                    % (r.status_code, len(body), el),
-                    'URL: https://51cg1.com/\n状态: %s\n字节: %d\n用时: %.1f 秒\n'
-                    'Content-Type: %s\n'
-                    % (r.status_code, len(body), el,
-                       r.headers.get('Content-Type', '')))
+            h = {'User-Agent': self.UA, 'Accept-Encoding': 'gzip'}
+            if host_header:
+                h['Host'] = host_header
+            else:
+                h['Referer'] = self.HOSTS[0] + '/'
+            r = requests.get(url, headers=h, timeout=timeout, verify=False)
+            if r.status_code == 200 and r.content:
+                r.encoding = 'utf-8'
+                return r.text, None
+            return None, 'HTTP %s' % r.status_code
         except Exception as e:
-            el = time.monotonic() - t0
-            return ('【探针】连不上：%s' % type(e).__name__,
-                    'URL: https://51cg1.com/\n错误: %s: %s\n用时: %.1f 秒\n'
-                    '（超时=站太慢或被拦；NameResolution/gaierror=DNS问题；'
-                    'SSLError=证书问题）'
-                    % (type(e).__name__, str(e)[:200], el))
+            return None, '%s: %s' % (type(e).__name__, str(e)[:100])
 
-    def _card(self):
-        title, text = self._probe()
-        return {'list': [{'vod_id': 'probe', 'vod_name': title,
-                          'vod_pic': '', 'vod_remarks': '点开看详情'}]}, text
+    def _http(self, path, marker='<article'):
+        """顺序 requests，一站一站试；返回 (html, host)，失败返回 ('', HOSTS[0])。
+
+        探针同款：单次 requests.get，超时 6 秒；拿到带 marker 的正文就停。
+        不用线程，不用 DoH，不用自建 opener。
+        """
+        if path.startswith('http'):
+            urls = [path]
+        else:
+            urls = [h + path for h in self.HOSTS]
+        notes = []
+        start = time.monotonic()
+        for url in urls:
+            if time.monotonic() - start > self.DEADLINE:
+                notes.append('总时限到，停')
+                break
+            body, err = self._req(url, timeout=self.ATTEMPT_TIMEOUT)
+            if body and (marker is None or marker in body):
+                notes.append('%s: OK %d bytes' % (url, len(body)))
+                _DIAG['fetch'] = ' | '.join(notes)
+                return body, self.HOSTS[0]
+            notes.append('%s: %s' % (url, err or '空内容/无标记'))
+        _DIAG['fetch'] = ' | '.join(notes)
+        return '', self.HOSTS[0]
+
+    def _diag_item(self, where):
+        txt = '版本: %s\n位置: %s\n拉取: %s\n解析: %s' % (
+            _VERSION, where, _DIAG.get('fetch', ''), _DIAG.get('parse', ''))
+        _DIAG['text'] = txt
+        short = _DIAG.get('fetch', '')[:60]
+        return [{'vod_id': 'diag', 'vod_name': '【%s】诊断：列表为空（点开看原因）' % _VERSION,
+                 'vod_pic': '', 'vod_remarks': short}]
+
+    @staticmethod
+    def _clean(s):
+        if not s:
+            return ''
+        s = re.sub(r'<[^>]+>', ' ', s)
+        s = (s.replace('&nbsp;', ' ').replace('&amp;', '&').replace('&#58;', ':')
+             .replace('&quot;', '"').replace('&#39;', "'").replace('&lt;', '<')
+             .replace('&gt;', '>'))
+        return re.sub(r'\s+', ' ', s).strip()
+
+    # -- 列表 --
+    def _parse_list(self, html):
+        items = []
+        seen = set()
+        if isinstance(html, bytes):
+            html = html.decode('utf-8', 'ignore')
+        if not isinstance(html, str):
+            _DIAG['parse'] = '页面不是文本：%s' % type(html).__name__
+            return items
+        arts = re.findall(r'<article.*?</article>', html, re.S)
+        for art in arts:
+            m = re.search(r'href="/archives/(\d+)/"', art)
+            if not m:
+                continue
+            pid = m.group(1)
+            if pid in seen:
+                continue
+            seen.add(pid)
+            t = re.search(r'<h2[^>]*class="post-card-title"[^>]*>(.*?)</h2>', art, re.S)
+            title = self._clean(t.group(1)) if t else ''
+            if not title:
+                continue
+            pic = ''
+            pm = re.search(r'x-bg-loader-url="([^"]+)"', art)
+            if pm:
+                pic = pm.group(1)
+            if not pic:
+                im = re.search(r'<img[^>]*src="([^"]+)"', art)
+                if im:
+                    pic = im.group(1)
+            meta = re.search(r'<span itemprop="datePublished"[^>]*>([^<]+)</span>', art)
+            date = meta.group(1).strip() if meta else ''
+            cats = re.findall(r'<span>([^<]{2,12})</span>', art)
+            remarks = ' · '.join([x for x in [date, ' '.join(cats[:2])] if x])
+            if 'post-card-info--hot' in art:
+                remarks = ('热门 · ' + remarks) if remarks else '热门'
+            items.append({
+                'vod_id': 'post:' + pid,
+                'vod_name': title,
+                'vod_pic': pic,
+                'vod_remarks': remarks,
+            })
+        _DIAG['parse'] = 'html %d bytes, article %d 个, 解析出 %d 条' % (
+            len(html), len(arts), len(items))
+        return items
 
     def homeContent(self, filter):
-        return {'class': [{'type_id': 'home', 'type_name': '首页推荐'},
-                         {'type_id': 'mrds', 'type_name': '每日大赛'}]}
+        return {'class': [{'type_id': t, 'type_name': n} for t, n, _ in self.CATS]}
 
     def homeVideoContent(self):
-        res, _ = self._card()
-        return res
+        try:
+            html, _ = self._http('/')
+            items = self._parse_list(html)
+        except Exception as e:
+            _DIAG['parse'] = 'homeVideoContent 异常：%s: %s' % (type(e).__name__, str(e)[:200])
+            return {'list': self._diag_item('homeVideoContent /')}
+        if not items:
+            return {'list': self._diag_item('homeVideoContent /')}
+        return {'list': items}
+
+    def _list_path(self, tid, pg):
+        for t, _, path in self.CATS:
+            if t == tid:
+                if pg <= 1:
+                    return path
+                if t == 'home':
+                    return '/page/%d/' % pg
+                return path.rstrip('/') + '/%d/' % pg
+        return '/'
 
     def categoryContent(self, tid, pg, filter, extend):
-        res, _ = self._card()
-        res.update({'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1})
-        return res
+        try:
+            html, _ = self._http(self._list_path(tid, pg))
+            items = self._parse_list(html)
+        except Exception as e:
+            _DIAG['parse'] = 'categoryContent 异常：%s: %s' % (type(e).__name__, str(e)[:200])
+            return {'list': self._diag_item('categoryContent %s p%d' % (tid, pg)),
+                    'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1}
+        if not items:
+            return {'list': self._diag_item('categoryContent %s p%d' % (tid, pg)),
+                    'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1}
+        return {'list': items, 'page': pg,
+                'pagecount': 9999, 'limit': 90, 'total': 999999}
 
     def searchContent(self, key, quick, pg):
-        res, _ = self._card()
-        res.update({'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1})
-        return res
+        try:
+            q = urllib.parse.quote(key)
+            path = '/search/%s/' % q if pg <= 1 else '/search/%s/%d/' % (q, pg)
+            html, _ = self._http(path)
+            items = self._parse_list(html)
+        except Exception as e:
+            _DIAG['parse'] = 'searchContent 异常：%s: %s' % (type(e).__name__, str(e)[:200])
+            return {'list': self._diag_item('searchContent %s' % key), 'page': pg,
+                    'pagecount': 1, 'limit': 90, 'total': 1}
+        if not items:
+            return {'list': self._diag_item('searchContent %s' % key), 'page': pg,
+                    'pagecount': 1, 'limit': 90, 'total': 1}
+        return {'list': items, 'page': pg,
+                'pagecount': 9999, 'limit': 90, 'total': 999999}
+
+    # -- 详情 --
+    def _video_urls(self, html):
+        """返回 (主 m3u8, h265 m3u8)，都没有返回 (None, None)"""
+        main = None
+        m = re.search(r'"video":\{"url":"([^"]+)"', html)
+        if m:
+            main = m.group(1).replace('\\/', '/')
+        h265 = None
+        m2 = re.search(r'"video_h265":\{"url":"([^"]+)"', html)
+        if m2:
+            h265 = m2.group(1).replace('\\/', '/')
+        return main, h265
+
+    def _post_body(self, html):
+        """正文 div（平衡匹配），拿不到返回 ''"""
+        m = re.search(r'<div[^>]*class="post-content[^"]*"[^>]*>', html)
+        if not m:
+            return ''
+        return self._balanced_div(html, m.end())
+
+    @staticmethod
+    def _balanced_div(html, start):
+        """从 start（某 div 的 > 之后）取到与之配对的 </div> 之前的内容"""
+        depth = 1
+        tag_re = re.compile(r'<(/?)div\b[^>]*>', re.I)
+        for tm in tag_re.finditer(html, start):
+            if tm.group(1) == '/':
+                depth -= 1
+                if depth == 0:
+                    return html[start:tm.start()]
+            else:
+                depth += 1
+        return html[start:]
+
+    def _strip_ads(self, body):
+        """去掉正文里的广告按钮区 txt-apps（平衡匹配，只删这一块）"""
+        m = re.search(r'<div[^>]*class="txt-apps"[^>]*>', body)
+        if not m:
+            return body
+        inner = self._balanced_div(body, m.end())
+        return body[:m.start()] + body[m.end() + len(inner) + len('</div>'):]
+
+    def _content_links(self, body, self_pid):
+        """正文里的 /archives/ 链接（合集帖用），返回 [(id, 标题)]"""
+        out = []
+        seen = set()
+        for u, t in re.findall(r'<a[^>]*href="/archives/(\d+)/"[^>]*>(.*?)</a>', body, re.S):
+            if u in seen or u == self_pid:
+                continue
+            title = self._clean(t)
+            title = title.replace('｜点击查看详情 →', '').replace('｜点击查看详情', '')
+            title = title.replace('👉', '').replace('👈', '').replace(' 相关文章', '').strip()
+            if len(title) < 10:
+                continue
+            if title.startswith(('上一篇', '下一篇')):
+                continue
+            seen.add(u)
+            out.append((u, title))
+        return out
+
+    def _content_images(self, body):
+        """正文图片（pic.ksfwni.cn），排除主题/插件图"""
+        imgs = []
+        seen = set()
+        for src in re.findall(r'<img[^>]+src="(https://pic\.ksfwni\.cn[^"]+)"', body):
+            if src in seen:
+                continue
+            seen.add(src)
+            imgs.append(src)
+        return imgs
 
     def detailContent(self, ids):
-        if ids[0] == 'probe':
-            _, text = self._card()
-            return {'list': [{'vod_id': 'probe', 'vod_name': '探针结果',
-                              'vod_content': text,
-                              'vod_play_from': '探针',
-                              'vod_play_url': '说明$probeplay'}]}
-        return {'list': []}
+        if ids[0] == 'diag':
+            return {'list': [{'vod_id': 'diag', 'vod_name': '诊断结果',
+                              'vod_content': _DIAG.get('text', '无诊断信息'),
+                              'vod_play_from': '诊断',
+                              'vod_play_url': '说明$diagplay'}]}
+        pid = ids[0].split(':', 1)[1] if ':' in ids[0] else ids[0]
+        html, host = self._http('/archives/%s/' % pid, marker='post-content')
+        if not html:
+            return {'list': []}
+        m = re.search(r'<title>(.*?)</title>', html, re.S)
+        title = self._clean(m.group(1)).split(' | ')[0] if m else ''
+        main, h265 = self._video_urls(html)
+        body = self._strip_ads(self._post_body(html))
+        links = self._content_links(body, pid) if not main else []
+        imgs = self._content_images(body)
+        content = self._clean(body)[:300]
+        vod = {'vod_id': 'post:' + pid, 'vod_name': title, 'vod_content': content}
+        pm = re.search(r'x-bg-loader-url="([^"]+)"', html)
+        if pm:
+            vod['vod_pic'] = pm.group(1)
+        sources = []
+        urls = []
+        if main:
+            sources.append('在线播放')
+            eps = ['在线播放$play@@' + pid]
+            if h265 and h265 != main:
+                eps.append('H265$play@@%s@@h265' % pid)
+            urls.append('#'.join(eps))
+        if links:
+            sources.append('合集选集')
+            eps = ['%s$post:%s' % (t[:30], u) for u, t in links]
+            urls.append('#'.join(eps))
+        if imgs:
+            sources.append('图片')
+            chunks = [imgs[i:i + 20] for i in range(0, len(imgs), 20)]
+            eps = ['图集%d$pics://%s' % (i + 1, '&&'.join(c)) for i, c in enumerate(chunks)]
+            urls.append('#'.join(eps))
+            sources.append('单张')
+            urls.append('#'.join(['图%d$%s' % (i + 1, u) for i, u in enumerate(imgs)]))
+        if not sources:
+            sources.append('正文')
+            urls.append('全文$play@@' + pid)
+        vod['vod_play_from'] = '$$$'.join(sources)
+        vod['vod_play_url'] = '$$$'.join(urls)
+        return {'list': [vod]}
 
+    # -- 播放 --
     def playerContent(self, flag, id, vipFlags):
-        return {'parse': 0, 'url': '', 'header': {}}
+        if id == 'diagplay':
+            return {'parse': 0, 'url': '', 'header': {}}
+        pid = id
+        h265 = False
+        if id.startswith('play@@'):
+            parts = id.split('@@')
+            pid = parts[1]
+            h265 = len(parts) > 2 and parts[2] == 'h265'
+        elif id.startswith('post:'):
+            pid = id.split(':', 1)[1]
+        html, host = self._http('/archives/%s/' % pid, marker='post-content')
+        main, h265_url = self._video_urls(html)
+        url = h265_url if (h265 and h265_url) else main
+        if not url:
+            return {'parse': 0, 'url': '', 'header': {}}
+        return {'parse': 0, 'url': url,
+                'header': {'User-Agent': self.UA, 'Referer': host + '/'}}
 
     def isVideoFormat(self, url):
-        return False
+        u = url.lower()
+        return (u.endswith('.m3u8') or u.endswith('.mp4') or u.endswith('.mkv')
+                or u.endswith('.ts') or u.endswith('.jpg') or u.endswith('.jpeg')
+                or u.endswith('.png') or u.endswith('.webp') or u.endswith('.gif')
+                or u.startswith('pics://'))
 
     def manualVideoCheck(self):
         return False
