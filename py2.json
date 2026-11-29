@@ -3,7 +3,7 @@
   "sites": [
     {
       "key": "8se18.py",
-      "name": "蝴蝶影视",
+      "name": "8se",
       "type": 3,
       "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/8se18.py",
       "searchable": 1,
@@ -341,6 +341,15 @@
       "name": "91热爆",
       "type": 3,
       "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/91rebao.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "91rb.py",
+      "name": "91热爆(py)",
+      "type": 3,
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/91rb.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
