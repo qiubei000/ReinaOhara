@@ -128,6 +128,17 @@ class Spider(BaseSpider):
     def _bad_title(title):
         return bool(re.search(r'偷拍|厕拍|偷窥|针孔', title or ''))
 
+    # 封面走 images.weserv.nl 代理并缩到指定宽：站上原图在
+    # imga.yunimg.org / img.qb88.com，单张 45~75KB，手机上 VPN 慢时
+    # 一页 30 张要很久才刷出来（实测 weserv w=400 只要约 11KB）。
+    # 相对路径（如 /images/bg/...webp）壳子加载不了，直接丢掉。
+    @staticmethod
+    def _pic(url, w=400):
+        if not url or not str(url).startswith('http'):
+            return ''
+        u = str(url).split('://', 1)[1]
+        return 'https://images.weserv.nl/?url=%s&w=%d' % (u, w)
+
     # ── 列表解析 ───────────────────────────────────────────
     def _parse_list(self, items):
         out = []
@@ -139,7 +150,7 @@ class Spider(BaseSpider):
             title = self._clean(it.get('title') or '')
             if not title or self._bad_title(title):
                 continue
-            pic = it.get('cover') or it.get('cover_v') or it.get('cover_fallback') or ''
+            pic = self._pic(it.get('cover') or it.get('cover_v') or it.get('cover_fallback') or '', 400)
             dur = self._fmt_dur(it.get('duration') or int((it.get('video_duration_ms') or 0) / 1000))
             views = '' if it.get('views') is None else '%s次' % it.get('views')
             remarks = ' · '.join([x for x in (dur, views) if x])
@@ -255,7 +266,7 @@ class Spider(BaseSpider):
         return {'list': [{
             'vod_id': 'video:' + path,
             'vod_name': title,
-            'vod_pic': pic,
+            'vod_pic': self._pic(pic, 800),
             'type_name': '视频',
             'vod_remarks': remarks,
             'vod_content': content,

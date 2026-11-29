@@ -115,6 +115,16 @@ function badTitle(title) {
     return /偷拍|厕拍|偷窥|针孔/.test(title || '');
 }
 
+// 封面走 images.weserv.nl 代理并缩到指定宽：站上原图在
+// imga.yunimg.org / img.qb88.com，单张 45~75KB，手机上 VPN 慢时
+// 一页 30 张要很久才刷出来（实测 weserv w=400 只要约 11KB）。
+// 相对路径（如 /images/bg/...webp）壳子加载不了，直接丢掉。
+function picUrl(u, w) {
+    if (!u || String(u).indexOf('http') !== 0) return '';
+    var host = String(u).split('://')[1];
+    return 'https://images.weserv.nl/?url=' + host + '&w=' + (w || 400);
+}
+
 // ── 列表解析 ───────────────────────────────────────────
 function parseList(items) {
     var out = [];
@@ -124,7 +134,7 @@ function parseList(items) {
         if (it.vip_only === 1) continue; // VIP 专享不要
         var title = clean(it.title || '');
         if (!title || badTitle(title)) continue;
-        var pic = it.cover || it.cover_v || it.cover_fallback || '';
+        var pic = picUrl(it.cover || it.cover_v || it.cover_fallback || '', 400);
         var dur = fmtDur(it.duration || Math.round((it.video_duration_ms || 0) / 1000));
         var views = (it.views === undefined || it.views === null) ? '' : String(it.views) + '次';
         var remarks = [dur, views].filter(Boolean).join(' · ');
@@ -286,7 +296,7 @@ export default {
             list: [{
                 vod_id: raw || ('video:' + path),
                 vod_name: title,
-                vod_pic: pic,
+                vod_pic: picUrl(pic, 800),
                 type_name: '视频',
                 vod_remarks: remarks,
                 vod_content: content,
