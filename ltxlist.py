@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 LTX 磁力表（FongMi / TVBox Py 源）——把 LTX 资源库的 CSV 表做成一个站
-数据：ltx.csv（LTX 2026-11-21 导出，4146 条）
+数据：ltx.csv（LTX 2026-11-21 导出 4146 条 + 2026-11-30 合并 2522 条 = 6668 条）
   番号 / 中文标题 / 原题 / 女优 / 发行日 / 厂牌 / 导演 /
   体积GB / 评分 / 评价数 / 链接类型 / 文件名 / 链接 / 封面 /
-  截图 / 字幕 / 入库 / 状态 / javdb
+  截图 / 字幕 / 入库 / 状态 / javdb / 预告片 / 剧照 / 简介
+  （预告片 / 剧照 / 简介是 2026-11-30 从 javfree.me 补的：
+   封面 + 剧照 + 发行日 / 导演 / 女优 / 厂牌 + 简介）
 做法：这个 py 文件本身不带数据，第一次打开时去 GitHub 上下载 ltx.csv，
   下载一次后缓存在内存里，之后翻页和搜索都不用再下载。
 分类：全部 / 磁力 / ed2k / 女优 / 厂牌。
@@ -99,6 +101,9 @@ class Spider(_BaseSpider):
                     "sub": (r.get("字幕") or "").strip(),
                     "status": (r.get("状态") or "").strip(),
                     "javdb": (r.get("javdb") or "").strip(),
+                    "trailer": (r.get("预告片") or "").strip(),
+                    "stills": [s.strip() for s in (r.get("剧照") or "").split("|") if s.strip()],
+                    "blurb": (r.get("简介") or "").strip(),
                 })
         except Exception:
             Spider._FAILED = True
@@ -307,6 +312,8 @@ class Spider(_BaseSpider):
                          (("（" + r["votes"] + " 人评价）") if r["votes"] else ""))
         if r["status"]:
             lines.append("状态：" + r["status"])
+        if r["blurb"]:
+            lines.append("简介：" + r["blurb"])
         if r["fname"]:
             lines.append("文件名：" + r["fname"])
         if r["sub"]:
@@ -329,7 +336,18 @@ class Spider(_BaseSpider):
         tag = "磁力" if r["link"].startswith("magnet:") else "ed2k"
         play_from.append(tag)
         play_url.append(tag + "$" + r["link"])
-        if r["shot"]:
+        if r["trailer"]:
+            play_from.append("预告片")
+            play_url.append("预告片$" + r["trailer"])
+        if r["stills"]:
+            # 剧照线路：pics:// 图集（FongMi 用），剧照之间用 && 隔开
+            play_from.append("剧照")
+            play_url.append("剧照$pics://" + "&&".join(r["stills"]))
+            # 单张线路（WebHomeTV 兜底）：一集一张剧照直链，不依赖 pics://
+            play_from.append("单张")
+            for n in range(len(r["stills"])):
+                play_url.append("第{}张$img:{}:{}".format(n + 1, idx, n))
+        elif r["shot"]:
             play_from.append("截图")
             play_url.append("截图$pics://" + r["shot"])
             # 单张线路（WebHomeTV 兜底）：一集一张截图直链，不依赖 pics://
@@ -352,12 +370,16 @@ class Spider(_BaseSpider):
         return {"list": [vod]}
 
     def playerContent(self, flag, id, vipFlags=None):
-        # 单张：img:<行号> -> 直接返回那部作品的截图直链
+        # 单张：img:<行号>[:<第几张>] -> 直接返回那张剧照 / 截图直链
         if isinstance(id, str) and id.startswith("img:"):
             try:
-                idx = int(id.split(":", 1)[1])
+                parts = id.split(":")
+                idx = int(parts[1])
                 rows = self._load()
-                return {"parse": 0, "url": rows[idx]["shot"], "header": {}}
+                if len(parts) > 2:
+                    return {"parse": 0, "url": rows[idx]["stills"][int(parts[2])], "header": {}}
+                r = rows[idx]
+                return {"parse": 0, "url": r["stills"][0] if r["stills"] else r["shot"], "header": {}}
             except Exception:
                 return {"parse": 0, "url": "", "header": {}}
         # 女优 / 厂牌里的作品：点开时按行号取那部的链接
