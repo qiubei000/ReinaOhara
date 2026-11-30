@@ -234,7 +234,10 @@ except Exception:  # pragma: no cover
 
 # ---------------------------------------------------------------- API 配置
 _SITE = "https://p3.51ll.fun/"
-_HOSTS = ("https://bak.oiyjxlvh.cc", "https://api4.oiyjxlvh.cc")
+_HOSTS = ("https://bak.oiyjxlvh.cc", "https://api4.oiyjxlvh.cc",
+          "https://api1.oiyjxlvh.cc", "https://api2.oiyjxlvh.cc",
+          "https://api3.oiyjxlvh.cc", "https://api5.oiyjxlvh.cc",
+          "https://api6.oiyjxlvh.cc", "https://api7.oiyjxlvh.cc")
 _AES_KEY = b"3ef437d981515946"      # 请求/响应 AES-128-CBC
 _AES_IV = b"824d375733b6245e"
 _PLAY_KEY = b"f5d965df75336270"     # 播放链接 AES-128-CBC
