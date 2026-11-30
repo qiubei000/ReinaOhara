@@ -335,6 +335,26 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "{\"cookie\": \"\"}"
+    },
+    {
+      "key": "hdrip.py",
+      "name": "HD.Rip",
+      "type": 3,
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/hdrip.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": ""
+    },
+    {
+      "key": "ju1m1.py",
+      "name": "含羞草",
+      "type": 3,
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/ju1m1.py",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1,
+      "ext": ""
     }
   ]
 }
