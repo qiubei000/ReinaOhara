@@ -387,14 +387,33 @@ class Spider(BaseSpider):
         except Exception:
             return b""
 
-    def _http_bytes(self, url, headers=None):
+    def _http_bytes(self, url, headers=None, timeout=15):
+        # requests 优先：该站 urllib 常中途断连（IncompleteRead），
+        # 同条件 requests 能拿全页；urllib 只作兜底，断连时用 partial。
+        h = dict(headers or self.header)
+        try:
+            import requests
+            for _ in range(2):
+                try:
+                    r = requests.get(url, headers=h, timeout=timeout)
+                    if r.status_code == 200:
+                        return r.content or b""
+                except Exception:
+                    continue
+        except Exception:
+            pass
         try:
             import urllib.request
-            req = urllib.request.Request(url, headers=headers or self.header)
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return resp.read()
+            from http.client import IncompleteRead
+            req = urllib.request.Request(url, headers=h)
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return resp.read()
+            except IncompleteRead as e:
+                return e.partial or b""
         except Exception:
             return b""
+        return b""
 
     def fetch(self, url):
         try:
@@ -407,13 +426,10 @@ class Spider(BaseSpider):
                 return str(r)
         except Exception:
             pass
-        try:
-            import urllib.request
-            req = urllib.request.Request(url, headers=self.header)
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return resp.read().decode("utf-8", errors="ignore")
-        except Exception:
+        data = self._http_bytes(url, self.header)
+        if not data:
             return ""
+        return data.decode("utf-8", errors="ignore")
 
     def _pic_proxy(self, pic):
         """加密图走 localProxy；普通图直链"""
@@ -449,21 +465,45 @@ class Spider(BaseSpider):
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
+        text = ""
         try:
-            import urllib.request
-            req = urllib.request.Request(api, data=b"{}", headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            d = data.get("data") or {}
-            if not isinstance(d, dict):
+            import requests
+            for _ in range(2):
+                try:
+                    r = requests.post(api, data=b"{}", headers=headers, timeout=15)
+                    if r.status_code == 200 and r.text:
+                        text = r.text
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        if not text:
+            try:
+                import urllib.request
+                from http.client import IncompleteRead
+                req = urllib.request.Request(api, data=b"{}", headers=headers, method="POST")
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        text = resp.read().decode("utf-8", errors="ignore")
+                except IncompleteRead as e:
+                    text = (e.partial or b"").decode("utf-8", errors="ignore")
+            except Exception:
                 return "", ""
-            streams = d.get("streams") or {}
-            play = streams.get("main") or d.get("src") or streams.get("preview") or ""
-            cdn = d.get("cdn") or {}
-            auth = cdn.get("authValue") or ""
-            return play, auth
+        if not text:
+            return "", ""
+        try:
+            data = json.loads(text)
         except Exception:
             return "", ""
+        d = data.get("data") or {}
+        if not isinstance(d, dict):
+            return "", ""
+        streams = d.get("streams") or {}
+        play = streams.get("main") or d.get("src") or streams.get("preview") or ""
+        cdn = d.get("cdn") or {}
+        auth = cdn.get("authValue") or ""
+        return play, auth
 
     def _get_list(self, url, pg="1"):
         html = self.fetch(url)

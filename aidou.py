@@ -8,7 +8,11 @@ import urllib.error
 from urllib.parse import urlparse as _up, parse_qs as _pqs, quote as _quote, unquote as _unquote
 
 
-BASE = "https://ww7.aida3.xyz"
+# 2026-11-29：ww7.aida3.xyz 在巡检时 API 超时、首页曾返回 nginx 默认页；
+# 实测 aida3.xyz 的 ww1~ww12 镜像 API 均通（首页为真实站页面）。
+# 注意站内公告的永久域名 w*.aido1.cc 只是 JS 跳转页，跳到 w94.aidou.me，
+# aidou.me 系列从本服务器连不上（连接被关、API 不通），不要用。
+BASE = "https://ww1.aida3.xyz"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 PAGE_SIZE = 20

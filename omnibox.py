@@ -38,6 +38,9 @@ UPDATE_URL = 'https://gitee.com/tao060702/tvbox/raw/master/update_kishuto.json'
 
 源说明（2026-11-04 实测）
   影探4K   CMS + fys 解析接口，线路多为联通云/移动云/爱奇艺直链，可播率高
+           （2026-11-29 实测：ym4kjx 等直链 CDN 文件已过期全 404，
+           fys 解析接口对所有地址都回“解析失败”；play() 先探测直链，
+           死了就返回空走聚合换源，不再把死地址交给播放器）
   咕噜咕噜  T3 私有协议（ECDH P-256 + AES-256-GCM + protobuf），线路最多
   橘汁4K   同 host 的另一套 T3 客户端（包名/版本/详情参数不同），目录与 id 空间
            独立，线路与咕噜有互补
@@ -412,6 +415,56 @@ def http_cached(key, ttl, fn):
     if value:
         cache_put(key, value, ttl)
     return value
+
+
+def _looks_media(url):
+    """地址是否像直链媒体文件（.m3u8/.mp4 等）——换源兜底时优先选它，
+    而不是解析中转页（m.php 之类），直链在播放器里成功率更高。"""
+    try:
+        path = text(url).split('?', 1)[0].split('#', 1)[0].lower()
+        return path.endswith(('.m3u8', '.mp4', '.m4v', '.mov', '.flv',
+                              '.ts', '.webm', '.mkv', '.m4a', '.mp3'))
+    except Exception:
+        return False
+
+
+def _probe_url(url, timeout=4.0, headers=None):
+    """播放前校验一个地址，返回三态：
+    'alive'   —— 2xx/3xx，地址确定可用；
+    'dead'    —— 404/410，文件已从源站删掉，确定不可用；
+    'unknown' —— 其余 4xx/5xx/超时/异常：不能证明文件已死。
+    只有 'dead' 才跳过——服务器出口常被这些媒体 CDN 挡（403/424），
+    同一个地址一小时前还 206、现在就 403，拿 403 当死地址会误杀
+    在手机上能播的线路；超时也一样，交给播放器去试。
+    用 requests 而不用 urllib：实测部分媒体站对 urllib 的 TLS 握手会
+    超时（沙箱出口代理），requests 则正常；不加 Range 头——有的站
+    （如 tjtele）对 Range 请求直接回 403。只取响应头 + 最多 4KB 正文。"""
+    try:
+        import requests
+        hdr = {'User-Agent': UA_WEB}
+        if headers:
+            hdr.update({k: v for k, v in headers.items()
+                        if isinstance(k, str) and isinstance(v, str)})
+        rsp = requests.get(text(url), headers=hdr, timeout=timeout,
+                           stream=True)
+        try:
+            code = rsp.status_code
+            if 200 <= code < 400:
+                try:
+                    next(rsp.iter_content(4096), b'')
+                except Exception:
+                    pass
+                return 'alive'
+            if code in (404, 410):
+                return 'dead'
+            return 'unknown'
+        finally:
+            try:
+                rsp.close()
+            except Exception:
+                pass
+    except Exception:
+        return 'unknown'
 
 
 def is_url(value):
@@ -1434,7 +1487,17 @@ class YT4K(object):
             return {'parse': 0, 'url': cached, 'header': dict(self.PARSE_HEADERS)}
 
         if self.is_4k_source(original):
-            resolved = self.parse_url(original, self.PARSE_ID_4K) or original
+            # 直链先探测：ym4kjx 等 CDN 上的文件会过期（2026-11-29 实测
+            # 联通云/移动云/高码云三条线全 404），404 才算死——其余状态
+            # （403/超时等）多半是出口被 CDN 挡，不能当死地址，照常返回
+            # 让播放器去试。fys 解析接口本身也已坏（对所有地址都回
+            # “解析失败”），只当兜底，解析出的地址同样只跳过 404。
+            if _probe_url(original) != 'dead':
+                resolved = original
+            else:
+                resolved = self.parse_url(original, self.PARSE_ID_4K)
+                if resolved and _probe_url(resolved) == 'dead':
+                    resolved = ''
         elif is_stream_url(original):
             resolved = original
         else:
@@ -2482,7 +2545,9 @@ class YtAggSpider(_BaseSpider):
     NAME = '影探聚合'
     LABELS = {'yt': '影探', 'gg': '咕噜', 'jz': '橘汁', 'zj': '找剧'}
     ORDER = ['yt', 'gg', 'jz', 'zj']
-    DETAIL_BUDGET = 6.0       # 首屏预算（秒）——超时的源转后台补全
+    DETAIL_BUDGET = 10.0      # 首屏预算（秒）——超时的源转后台补全；
+                              # 咕噜/橘汁/找剧补线路要 4~7 秒（搜索+详情），
+                              # 预算太小它们赶不上首屏，详情里只剩已死的影探直链
     SEARCH_BUDGET = 1.4       # 必须小于外层 2.8s，否则影探搜索结果会被整体丢弃
     CACHE_TTL = 300
     MAX_LINES_PER_SRC = 8
@@ -2521,7 +2586,12 @@ class YtAggSpider(_BaseSpider):
         if lines:
             self.order = list(dict.fromkeys(lines + [t for t in self.ORDER if t not in lines]))
         try:
-            self.detail_budget = float(cfg.get('detail_budget') or self.DETAIL_BUDGET)
+            # 补源（咕噜/橘汁/找剧）搜索+详情要 4~7 秒才回；外层默认的
+            # detail_budget=1.2 只够首屏直链，补源永远赶不上首屏，
+            # 详情里就只剩已死的影探直链。聚合详情以自身 DETAIL_BUDGET
+            # 为下限（外层显式配了更大值时仍尊重它）。
+            self.detail_budget = max(float(cfg.get('detail_budget') or 0),
+                                    self.DETAIL_BUDGET)
         except (TypeError, ValueError):
             self.detail_budget = self.DETAIL_BUDGET
         try:
@@ -11056,10 +11126,10 @@ class Spider(_BaseSpider):
     DETAIL_BUDGET = 5.5
     FILL_BUDGET = 5.0
     TAIL_WAIT = 0.9
-    PLAY_TRY = 4
+    PLAY_TRY = 6
     PLAY_HEAD = 2.5
-    PLAY_EACH = 3.0
-    PLAY_BUDGET = 7.0
+    PLAY_EACH = 5.0
+    PLAY_BUDGET = 10.0
     PLAY_SPEED = {'sz': 0, 'jn': 1, 'ht': 2, 'xj': 3, 'sk': 4, 'xf': 5,
                   'gg': 6, 'ff': 7, 'pd': 8, 'zj': 9, 'yt': 10}
     FILL_ENOUGH = 5
@@ -11794,7 +11864,12 @@ class Spider(_BaseSpider):
             th.join(self.PLAY_HEAD)
         got = box.get('r')
         if isinstance(got, dict) and str(got.get('url') or '').startswith('http'):
-            return got
+            # 首选线路的地址也要验一下：聚合里有不少过期直链，直接交给
+            # 播放器只会让用户看到加载失败；只有 404 才算死，死了就走
+            # 下面的换源逻辑，其余状态（403/超时等）照常返回让播放器试。
+            if _probe_url(got.get('url'), timeout=3.0,
+                          headers=got.get('header') if isinstance(got.get('header'), dict) else None) != 'dead':
+                return got
         alt = self._play_other(cid, ep, tag, pid)
         if alt:
             return alt
@@ -11832,21 +11907,45 @@ class Spider(_BaseSpider):
                         continue
                 if t == skip_tag and p == skip_pid:
                     continue
-                cand.append((1 if t == skip_tag else 0, t, f, p))
+                # YtAggSpider 的各路在外层都记在 'yt' 名下，真正的源藏在
+                # p 的 'tag|...' 前缀里（gg/jz/zj/yt）；换源按内层源排。
+                # 影探直链（内层 yt）已死，排最后，先试能用的咕噜/橘汁/找剧——
+                # 否则 PLAY_TRY 会被死直链耗光，永远够不到后面的可用线路。
+                inner = str(p or '').partition('|')[0] if t == 'yt' else t
+                if inner not in ('gg', 'jz', 'zj', 'yt'):
+                    inner = t
+                cand.append((1 if t == skip_tag else 0, inner, t, f, p))
         cand.sort(key=lambda x: (x[0], self.PLAY_SPEED.get(x[1], 9)))
         tried = 0
-        for _pri, t, f, p in cand:
+        fallbacks = []
+        for _pri, _inner, t, f, p in cand:
             if time.time() > deadline or tried >= self.PLAY_TRY:
-                return None
+                break
             tried += 1
             ob = self._src(t)
             if ob is None:
                 continue
             r, _th = self._call(lambda: ob.playerContent(f, p, []),
                                 min(self.PLAY_EACH, max(0.3, deadline - time.time())))
-            if isinstance(r, dict) and str(r.get('url') or '').startswith('http'):
+            if isinstance(r, dict):
+                url = str(r.get('url') or '')
+                # 换源只跳过 404 的死地址（如菲乐 404）；确认活着的立刻
+                # 返回；403/超时等验不出的先记下，找到活着的优先用，
+                # 实在没有就从记下的里面挑直链媒体地址——总比空地址强。
+                if not url.startswith('http'):
+                    continue
+                verdict = _probe_url(
+                    url, timeout=2.0,
+                    headers=r.get('header') if isinstance(r.get('header'), dict) else None)
+                if verdict == 'alive':
+                    return r
+                if verdict == 'dead':
+                    continue
+                fallbacks.append(r)
+        for r in fallbacks:
+            if _looks_media(r.get('url') or ''):
                 return r
-        return None
+        return fallbacks[0] if fallbacks else None
 
 
 # 部分内核按小写 spider 取类（TVBox 兼容保留；OmniBox 用下方单例）

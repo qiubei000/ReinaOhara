@@ -938,6 +938,10 @@ def get_search(key, pg=1):
 
 
 def _norm_slug(ids):
+    # FongMi 调 detailContent 时传的是列表 ['slug']，直接 str() 会得到
+    # "['slug']" 导致详情 404；先解包再处理（字符串照旧）。
+    if isinstance(ids, (list, tuple)):
+        ids = ids[0] if ids else ""
     s = str(ids or "").strip()
     if not s:
         return ""
