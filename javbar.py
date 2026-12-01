@@ -1,4 +1,4 @@
-# Javbar FongMi 蜘蛛 v1.0.0（Kavi，2026-12-02）
+# Javbar FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
 try:
     from base.spider import BaseSpider
 except ImportError:
@@ -27,7 +27,7 @@ import urllib.error
 import http.cookiejar
 try:
     import requests
-except ImportError:
+except Exception:
     requests = None
 
 
@@ -46,9 +46,14 @@ class Spider(BaseSpider):
 
     def _session(self):
         if self._sess is None and requests is not None:
-            s = requests.Session()
-            s.headers.update({'User-Agent': self.ua, 'Accept-Language': 'ja-JP,ja;q=0.9,en;q=0.8'})
-            self._sess = s
+            try:
+                s = requests.Session()
+                s.headers.update({'User-Agent': self.ua, 'Accept-Language': 'ja-JP,ja;q=0.9,en;q=0.8'})
+                self._sess = s
+            except Exception:
+                self._sess = False
+        if self._sess is False:
+            return None
         return self._sess
 
     def _get_opener(self):
@@ -68,7 +73,11 @@ class Spider(BaseSpider):
         h = dict(self.headers)
         if headers:
             h.update(headers)
-        sess = self._session()
+        sess = None
+        try:
+            sess = self._session()
+        except Exception:
+            sess = None
         if sess is not None:
             for _ in range(2):
                 try:
@@ -93,7 +102,11 @@ class Spider(BaseSpider):
         h = dict(self.headers)
         if headers:
             h.update(headers)
-        sess = self._session()
+        sess = None
+        try:
+            sess = self._session()
+        except Exception:
+            sess = None
         if sess is not None:
             for _ in range(2):
                 try:
@@ -196,6 +209,19 @@ class Spider(BaseSpider):
         html = self._get(url)
         return {'list': self._parse_list(html), 'page': pg, 'pagecount': pagecount, 'limit': 20, 'total': pagecount * 20}
 
+    def _urlget_embed(self, num, sid, nid, referer):
+        resp = self._post(self.host + '/api.php/post/urlget/',
+                          {'ids': num, 'flag': 'player', 'sid': sid, 'nid': nid},
+                          headers={'Referer': referer, 'X-Requested-With': 'XMLHttpRequest'})
+        try:
+            d = json.loads(resp)
+            pm = re.search(r'src="([^"]+)"', d.get('player', ''))
+            if pm:
+                return pm.group(1)
+        except Exception:
+            pass
+        return ''
+
     def detailContent(self, ids):
         vid = ids[0]
         cat, num = vid.split('/', 1)
@@ -239,20 +265,20 @@ class Spider(BaseSpider):
         m = re.search(r'<div class="film-info-description">(.*?)</div>', html, re.S)
         if m:
             content = re.sub(r'<[^>]+>', '', m.group(1)).strip()
+        servers = []
+        for bm in re.finditer(r'<button[^>]*id="playerserver"[^>]*>', html):
+            tag = bm.group(0)
+            sid = re.search(r'data-sid="(\d+)"', tag)
+            nid = re.search(r'data-nid="(\d+)"', tag)
+            label = re.search(r'([^<]+)</button>', html[bm.end():bm.end()+60])
+            if sid and nid:
+                servers.append((sid.group(1), nid.group(1), label.group(1).strip() if label else 'Server'))
+        if not servers:
+            servers = [('1', '1', 'SV Server'), ('1', '2', 'ST Server')]
         play_from = []
         play_url = []
-        for nid, name in ((1, 'SV Server'), (2, 'ST Server')):
-            resp = self._post(self.host + '/api.php/post/urlget/',
-                              {'ids': num, 'flag': 'player', 'sid': 1, 'nid': nid},
-                              headers={'Referer': url, 'X-Requested-With': 'XMLHttpRequest'})
-            embed = ''
-            try:
-                d = json.loads(resp)
-                pm = re.search(r'src="([^"]+)"', d.get('player', ''))
-                if pm:
-                    embed = pm.group(1)
-            except Exception:
-                pass
+        for sid, nid, name in servers:
+            embed = self._urlget_embed(num, sid, nid, url)
             if embed:
                 play_from.append(name)
                 play_url.append(embed)
