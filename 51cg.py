@@ -1,17 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-51吃瓜 v6（基于 v5，加封面解密中转）
+51吃瓜 v7（基于 v6，只修页码类型）
 
-v5 的封面地址是对的，但站方图片本身是整图 AES-128-CBC 加密的
-（站方前端 image.20261030.min.js 的 decryptjs；密钥/IV 写在该 JS 里，
-解密后是标准 JPEG）。FongMi 的图片加载器不会解密，直接拿原地址只会
-得到乱码→字母色块。v6 在本机起中转服务（127.0.0.1，端口 10070-10090，
-含羞草式做法）：列表/详情/图集的封面地址改写成本机 /cover 地址，
-中转现取现解再返回真图；纯 Python AES 经乘法表优化（280KB 图约 2.4 秒，
-与 pycryptodome 输出逐字节一致），有 pycryptodome 时走快速通道。
-解密失败时若原图本身就是有效图片则原样返回，否则 502。
-视频是标准 HLS AES-128（EXT-X-KEY，密钥可直接取），播放器自带解密，
-不走中转。诊断卡带【v6】标记。
+v6 教训：FongMi 传进来的 pg 是字符串（如 '1'），不是 int；`pg <= 1`
+直接报 TypeError。搜索还能显示诊断卡，分类的异常处理里又用了
+`%d` 格式化这个字符串，处理异常时自己也崩了，整个调用抛回给
+FongMi → 分类显示空白。v7 入口处统一把 pg 转成 int（转不了就当 1），
+诊断文案改用 %s，异常处理本身不再可能崩。
 """
 import re
 import threading
@@ -22,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from base.spider import Spider as BaseSpider
 
-_VERSION = 'v6'
+_VERSION = 'v7'
 _DIAG = {'fetch': '', 'parse': ''}
 
 
@@ -519,6 +514,7 @@ class Spider(BaseSpider):
         return {'list': items}
 
     def _list_path(self, tid, pg):
+        pg = self._norm_pg(pg)
         for t, _, path in self.CATS:
             if t == tid:
                 if pg <= 1:
@@ -528,21 +524,32 @@ class Spider(BaseSpider):
                 return path.rstrip('/') + '/%d/' % pg
         return '/'
 
+    @staticmethod
+    def _norm_pg(pg):
+        """FongMi 传来的 pg 可能是字符串，先转 int，转不了就当第 1 页。"""
+        try:
+            pg = int(pg)
+        except Exception:
+            pg = 1
+        return pg if pg >= 1 else 1
+
     def categoryContent(self, tid, pg, filter, extend):
+        pg = self._norm_pg(pg)
         try:
             html, _ = self._http(self._list_path(tid, pg))
             items = self._parse_list(html)
         except Exception as e:
             _DIAG['parse'] = 'categoryContent 异常：%s: %s' % (type(e).__name__, str(e)[:200])
-            return {'list': self._diag_item('categoryContent %s p%d' % (tid, pg)),
+            return {'list': self._diag_item('categoryContent %s p%s' % (tid, pg)),
                     'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1}
         if not items:
-            return {'list': self._diag_item('categoryContent %s p%d' % (tid, pg)),
+            return {'list': self._diag_item('categoryContent %s p%s' % (tid, pg)),
                     'page': pg, 'pagecount': 1, 'limit': 90, 'total': 1}
         return {'list': items, 'page': pg,
                 'pagecount': 9999, 'limit': 90, 'total': 999999}
 
     def searchContent(self, key, quick, pg):
+        pg = self._norm_pg(pg)
         try:
             q = urllib.parse.quote(key)
             path = '/search/%s/' % q if pg <= 1 else '/search/%s/%d/' % (q, pg)
