@@ -8,6 +8,8 @@
     壳子从头播会先看到广告，无法跳过。
 封面: 直链 https JPEG。
 分类/视频 ID 均带线路前缀 L1:/L2:/L3:，三条线路的同名分类、同号视频互不冲突。
+v2: 继承 BaseSpider（海角同款多级 import 兜底）；SSL opener 改为懒加载，
+    不再在 import 时建 context（v1 在 FongMi 里报爬虫加载失败）。
 """
 import gzip
 import json
@@ -19,7 +21,22 @@ import urllib.parse
 import urllib.request
 import http.cookiejar
 
-_VERSION = "v1"
+try:
+    from base.spider import Spider as BaseSpider
+except ImportError:
+    try:
+        from base.spider import BaseSpider
+    except ImportError:
+        try:
+            from spider import Spider as BaseSpider
+        except ImportError:
+            try:
+                from spider import BaseSpider
+            except ImportError:
+                class BaseSpider:
+                    pass
+
+_VERSION = "v2"
 _NAME = "绯夜"
 _BASE = "https://feiye-17f.pages.dev"
 _LINES = ["/api/", "/api2/", "/api3/"]
@@ -29,24 +46,33 @@ _TIMEOUT = 8
 _UA = ("Mozilla/5.0 (Linux; Android 14; Redmi K70) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
 
-_ctx = ssl.create_default_context()
-_ctx.check_hostname = False
-_ctx.verify_mode = ssl.CERT_NONE
-_jar = http.cookiejar.CookieJar()
-_opener = urllib.request.build_opener(
-    urllib.request.HTTPCookieProcessor(_jar),
-    urllib.request.HTTPSHandler(context=_ctx),
-)
 try:
     import requests as _requests
 except Exception:
     _requests = None
 
+_OPENER = None
+
+
+def _get_opener():
+    """Lazy opener (CERT_NONE + cookie jar). Built on first use, never at
+    import time — v1 built it at import and FongMi refused to load the file."""
+    global _OPENER
+    if _OPENER is None:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        _OPENER = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            urllib.request.HTTPSHandler(context=ctx),
+        )
+    return _OPENER
+
 
 def _http_get(url, headers=None):
     """requests first (honours the environment proxy; proven on the
-    phone by 91porn), custom opener (CERT_NONE + cookie jar + gzip
-    self-decode) as fallback. Returns bytes or b''."""
+    phone by 91porn), lazy custom opener (gzip self-decode) as fallback.
+    Returns bytes or b''."""
     hdrs = {"User-Agent": _UA, "Accept": "application/json, */*",
             "Accept-Encoding": "gzip", "Referer": _BASE + "/"}
     if headers:
@@ -69,7 +95,7 @@ def _http_get(url, headers=None):
     for _ in range(2):
         try:
             req = urllib.request.Request(url, headers=hdrs)
-            with _opener.open(req, timeout=_TIMEOUT) as r:
+            with _get_opener().open(req, timeout=_TIMEOUT) as r:
                 raw = r.read()
             if raw[:2] == b"\x1f\x8b":
                 raw = gzip.decompress(raw)
@@ -164,7 +190,7 @@ def _diag(text):
             "type_name": "", "vod_play_from": "", "vod_play_url": ""}
 
 
-class Spider(object):
+class Spider(BaseSpider):
     def getName(self):
         return _NAME
 
