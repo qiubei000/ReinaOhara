@@ -1,4 +1,4 @@
-# JAVHD FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
+# JAVHD FongMi 蜘蛛 v1.0.3（Kavi，2026-12-02）
 
 import gzip
 import json
@@ -31,6 +31,9 @@ class Spider(BaseSpider):
     UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
           '(KHTML, like Gecko) Chrome/120.0 Safari/537.36')
     CATS = [
+        ('latest', '最新视频'),
+        ('popular', '最受欢迎'),
+        ('top', '最高评分'),
         ('all', '全部视频'),
         ('asian', '亚洲'),
         ('uncensored', '无码'),
@@ -230,6 +233,14 @@ class Spider(BaseSpider):
         return {'list': items}
 
     def _list_url(self, tid, pg):
+        if tid == 'latest':
+            base = '/zh/japanese-porn-videos'
+            if pg <= 1:
+                return base
+            return base + '/justadded/all/{}'.format(pg)
+        if tid in ('popular', 'top'):
+            return ('/zh/japanese-porn-videos/{}/all/{}'.format(
+                tid, pg if pg > 1 else 1))
         if tid == 'all':
             base = '/zh/japanese-porn-videos'
         else:
@@ -277,7 +288,7 @@ class Spider(BaseSpider):
         pic = cached.get('pic') or ''
         remarks = cached.get('remarks') or ''
         if pid:
-            play = '第1集$play@@{}'.format(pid)
+            play = '第1集$play@@{}@@{}'.format(pid, cid)
         else:
             play = '第1集$play@@cid:{}'.format(cid)
         return {'list': [{'vod_id': raw, 'vod_name': name,
@@ -300,15 +311,19 @@ class Spider(BaseSpider):
     def playerContent(self, flag, id, vipFlags):
         raw = str(id or '')
         pid, cid = '', ''
-        m = re.match(r'play@@cid:(\d+)', raw)
+        m = re.match(r'play@@(\d+)@@(\d+)', raw)
         if m:
-            cid = m.group(1)
+            pid, cid = m.group(1), m.group(2)
         else:
-            m = re.match(r'play@@(\d+)', raw)
+            m = re.match(r'play@@cid:(\d+)', raw)
             if m:
-                pid = m.group(1)
-            elif raw.isdigit():
-                pid = raw
+                cid = m.group(1)
+            else:
+                m = re.match(r'play@@(\d+)', raw)
+                if m:
+                    pid = m.group(1)
+                elif raw.isdigit():
+                    pid = raw
         if not pid and cid:
             pid = self._resolve_player_id(cid)
         url = ''
@@ -318,6 +333,8 @@ class Spider(BaseSpider):
             try:
                 d = json.loads(txt) if txt else {}
             except Exception:
+                d = {}
+            if not isinstance(d, dict):
                 d = {}
             srcs = d.get('sources') or []
             best = None
