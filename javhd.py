@@ -1,4 +1,4 @@
-# JAVHD FongMi 蜘蛛 v1.0.1（Kavi，2026-12-01）
+# JAVHD FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
 
 import gzip
 import json
