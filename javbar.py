@@ -1,4 +1,4 @@
-# Javbar FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
+# Javbar FongMi 蜘蛛 v1.0.3（Kavi，2026-12-02）
 try:
     from base.spider import BaseSpider
 except ImportError:
@@ -314,6 +314,18 @@ class Spider(BaseSpider):
 
     def playerContent(self, flag, id, vipFlags):
         embed = id
+        if 'streamtape.com/e/' in embed:
+            try:
+                html = self._get(embed, headers={'Referer': 'https://javbar.com/'})
+                m = re.search(r'id="(?:ideoolink|botlink|robotlink)"[^>]*>([^<]*get_video[^<]*)</(?:div|span)>', html)
+                if m:
+                    raw = m.group(1).strip()
+                    url = 'https://' + raw.lstrip('/')
+                    if 'get_video?id=' in url and 'token=' in url:
+                        return {'parse': 0, 'playUrl': '', 'url': url, 'header': {'Referer': embed, 'User-Agent': self.ua}}
+            except Exception:
+                pass
+            return {'parse': 1, 'playUrl': '', 'url': embed, 'header': {'Referer': 'https://javbar.com/', 'User-Agent': self.ua}}
         if 'play.javideo.net/embed/' in embed:
             uuid = embed.rstrip('/').split('/')[-1]
             try:
