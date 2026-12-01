@@ -1,4 +1,4 @@
-# Javbar FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
+# Javbar FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
 try:
     from base.spider import BaseSpider
 except ImportError:
@@ -41,6 +41,14 @@ class Spider(BaseSpider):
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'ja-JP,ja;q=0.9,en;q=0.8',
         }
+        self._sess = None
+        self._opener = None
+
+    def getName(self):
+        return 'Javbar'
+
+    def init(self, extend=""):
+        self.extend = extend or ''
         self._sess = None
         self._opener = None
 
