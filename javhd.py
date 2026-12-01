@@ -1,4 +1,4 @@
-# JAVHD FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+# JAVHD FongMi 蜘蛛 v1.0.1（Kavi，2026-12-01）
 
 import gzip
 import json
@@ -30,10 +30,6 @@ class Spider(BaseSpider):
              'https://www.javhd.com']
     UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
           '(KHTML, like Gecko) Chrome/120.0 Safari/537.36')
-    # 注意：UA 决定服务端分页——移动端 UA 每页只给 18 条，桌面 UA 给 36 条
-    # （2026-11-26 实测），所以用桌面 UA
-    # 分类：部数前 30（2026-11-26 /zh/sex-categories 实站核对，共 382 个）；
-    # 中文名有重复（口交/自慰/内射/巨乳各有多个 slug），type_id 一律用 slug。
     CATS = [
         ('all', '全部视频'),
         ('asian', '亚洲'),
@@ -75,8 +71,8 @@ class Spider(BaseSpider):
     def init(self, extend=""):
         self.extend = extend or ''
         self._host_ok = None
-        self._cache = {}   # content id -> {player_id, link, title, pic, remarks}
-        self._next = {}    # (kind, key) -> next page path
+        self._cache = {}
+        self._next = {}
         host = ''
         if self.extend:
             try:
@@ -96,7 +92,6 @@ class Spider(BaseSpider):
         self._cache = {}
         self._next = {}
 
-    # ── 基础请求 ──────────────────────────────────────────
     def _gunzip(self, raw):
         if not raw:
             return b''
@@ -116,7 +111,6 @@ class Spider(BaseSpider):
             return b''
 
     def _http(self, url, timeout=20, xhr=False, headers=None):
-        """拉取并解码文本（失败为空串）；xhr=True 时带 XHR + JSON 头。"""
         h = {'User-Agent': self.UA,
              'Accept-Encoding': 'gzip',
              'Referer': (self._host_ok or self.HOSTS[0]) + '/zh/'}
@@ -143,7 +137,6 @@ class Spider(BaseSpider):
         return ''
 
     def _get(self, path, xhr=False):
-        """多 host 重试；path 可为绝对 URL。"""
         if path.startswith('http'):
             txt = self._http(path, xhr=xhr)
             return txt
@@ -157,11 +150,7 @@ class Spider(BaseSpider):
             time.sleep(0.3)
         return ''
 
-    # ── 解析 ──────────────────────────────────────────────
     def _parse_fragment(self, txt):
-        """解析列表 JSON fragment：{status, template, results_count,
-        per_page, pagination_params:{total_pages, next}}。
-        template 是 thumb-component HTML，逐个取属性。"""
         if not txt:
             return [], 1, 0, '', None
         try:
@@ -198,9 +187,6 @@ class Spider(BaseSpider):
             self._cache[cid] = {'player_id': pid, 'link': link,
                                 'title': name, 'pic': pic,
                                 'remarks': remarks}
-            # vod_id 里带上 link-content：冷缓存实例（detail 与 play 不在
-            # 同一个 Spider 实例时）也能还原视频页 URL 取 playerId，
-            # 否则 studio 视频（/zh/studio/room/...）无从取 playerId
             items.append({'vod_id': 'fr@@{}@@{}'.format(
                               cid, urllib.parse.quote(link, safe='')),
                           'vod_name': name,
@@ -209,7 +195,6 @@ class Spider(BaseSpider):
         return items, pages, total, nxt, per_page
 
     def _player_id_from_page(self, cid, link=None):
-        """拉视频页（不带 XHR 头），从 player_api?videoId= / cms_id= 取 playerId。"""
         cached = self._cache.get(cid) or {}
         link = link or cached.get('link') or ''
         url = link if link else '/zh/id/{}/'.format(cid)
@@ -234,49 +219,17 @@ class Spider(BaseSpider):
             self._cache[cid] = dict(cached, player_id=pid)
         return pid
 
-    # ── 六接口 ────────────────────────────────────────────
     def homeContent(self, filter):
         return {'class': [{'type_id': i, 'type_name': n}
                           for i, n in self.CATS],
                 'filters': {}}
 
     def homeVideoContent(self):
-        """首页块：content_block custom，pgid 可省，offset 分页（块共 24 条）。"""
-        txt = self._get('/zh/api/content_block?block=custom&isCasting=1'
-                        '&count=21&offset=0', xhr=True)
-        items = []
-        try:
-            d = json.loads(txt) if txt else {}
-        except Exception:
-            d = {}
-        for v in (d.get('template') or []):
-            cid = str(v.get('id') or '')
-            if not cid:
-                continue
-            thumbs = v.get('thumbs') or {}
-            pic = (thumbs.get('1130x706') or thumbs.get('940x530')
-                   or thumbs.get('468x264') or '')
-            link = v.get('studioUrl') or ''
-            pid = ''
-            mm = re.search(r'-(\d+)\s*$', link)
-            if mm:
-                pid = mm.group(1)
-            if link and not link.startswith('http'):
-                link = (self._host_ok or self.HOSTS[0]) + link
-            remarks = str(v.get('length') or '')
-            self._cache[cid] = {'player_id': pid, 'link': link,
-                                'title': v.get('title') or '',
-                                'pic': pic, 'remarks': remarks}
-            # studioUrl 末尾 -<playerId> 可直接取，vod_id 里带上 pid，
-            # detail 不用再拉视频页
-            items.append({'vod_id': 'cb@@{}@@{}'.format(cid, pid),
-                          'vod_name': v.get('title') or '',
-                          'vod_pic': pic, 'vod_remarks': remarks,
-                          'vod_actor': '', 'vod_content': ''})
+        txt = self._get('/zh/japanese-porn-videos', xhr=True)
+        items, pages, total, nxt, per_page = self._parse_fragment(txt)
         return {'list': items}
 
     def _list_url(self, tid, pg):
-        """分类/全部列表 URL；pg>1 走 justadded/all/<N>（?page=N 无效）。"""
         if tid == 'all':
             base = '/zh/japanese-porn-videos'
         else:
@@ -301,8 +254,6 @@ class Spider(BaseSpider):
             raw = str(ids or '').split(',')[0].strip()
         if not raw:
             return {'list': []}
-        # vod_id 形态：fr@@<cid>@@<quote(link)>（分类/搜索）、
-        # cb@@<cid>@@<pid>（首页推荐块）、兼容裸 cid（旧缓存）
         cid, pid, link = '', '', ''
         if raw.startswith('fr@@'):
             parts = raw.split('@@')
@@ -328,7 +279,6 @@ class Spider(BaseSpider):
         if pid:
             play = '第1集$play@@{}'.format(pid)
         else:
-            # 播放器页 transient 失败时留 cid 入口，播放时再解析一次
             play = '第1集$play@@cid:{}'.format(cid)
         return {'list': [{'vod_id': raw, 'vod_name': name,
                           'vod_pic': pic, 'vod_remarks': remarks,
@@ -340,7 +290,6 @@ class Spider(BaseSpider):
         pg = int(pg) if str(pg).isdigit() else 1
         q = urllib.parse.quote(key or '')
         if pg > 1:
-            # ?page=N 已证实无效（返回的还是第 1 页），搜索只取第 1 页
             return {'list': []}
         txt = self._get('/zh/search?q=' + q, xhr=True)
         items, pages, total, nxt, per_page = self._parse_fragment(txt)
@@ -349,7 +298,6 @@ class Spider(BaseSpider):
                 'total': total, 'list': items}
 
     def playerContent(self, flag, id, vipFlags):
-        # id 形态：play@@<playerId> 或 play@@cid:<contentId>
         raw = str(id or '')
         pid, cid = '', ''
         m = re.match(r'play@@cid:(\d+)', raw)
@@ -386,10 +334,7 @@ class Spider(BaseSpider):
         header = {'User-Agent': self.UA, 'Referer': host + '/zh/'}
         if url and (url.endswith('.mp4') or '.mp4?' in url
                     or url.endswith('.m3u8') or '.m3u8?' in url):
-            # 签名地址现取现播，parse=0 直出，绝不缓存
             return {'parse': 0, 'url': url, 'header': header}
-        # 取不到时交回视频页让壳子自己解析；优先用缓存的真实视频页链接，
-        # 别拿 playerId 拼 /zh/id/（playerId 不是 contentId，会 404）
         cached = self._cache.get(cid) or {}
         link = cached.get('link') or ''
         if link.startswith('/'):
@@ -401,7 +346,6 @@ class Spider(BaseSpider):
         return {'parse': 1, 'url': fallback, 'header': header}
 
     def localProxy(self, params):
-        """图片代理：封面直链防盗链时经本地代理取图。"""
         try:
             if isinstance(params, dict) and params.get('type') == 'pic':
                 url = params.get('url', '') or ''
