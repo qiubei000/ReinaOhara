@@ -292,6 +292,7 @@ class Spider(Spider):
         play_url = []
         if videos:
             eps = []
+            dead = False
             for i, a in enumerate(videos):
                 try:
                     aid = int(a.get("aid") or 0)
@@ -299,7 +300,19 @@ class Spider(Spider):
                     continue
                 if not aid:
                     continue
-                eps.append("视频%d$%d" % (i + 1, aid))
+                # 站方自己会标失效链接：link_status=fail 就是死链，
+                # 点开前先标出来，别让播放器拿到死链报网络错误
+                label = "视频%d" % (i + 1)
+                try:
+                    vp = self._get("/api/qsvideo/play", {"id": aid})
+                    if vp and vp.get("link_status") == "fail":
+                        label += "（已失效）"
+                        dead = True
+                except Exception:
+                    pass
+                eps.append("%s$%d:%d" % (label, tid, aid))
+            if dead:
+                remarks.append("视频已失效·站方修复中")
             if eps:
                 play_from.append("妻社视频")
                 play_url.append("#".join(eps))
@@ -337,12 +350,21 @@ class Spider(Spider):
         return "%s/api/qsvideo/m3u8?id=%d&r=%d" % (_SITE, aid, int(time.time() * 1000))
 
     def playerContent(self, flag, id, vipFlags):
+        # 剧集 id 形如 <tid>:<aid>（detailContent 里拼的），老格式只有 aid 也兼容
         try:
-            aid = int(str(id).strip().split("$")[-1])
+            tail = str(id).strip().split("$")[-1]
+            if ":" in tail:
+                tid_s, aid_s = tail.split(":", 1)
+                tid = int(tid_s)
+                aid = int(aid_s)
+            else:
+                tid = 0
+                aid = int(tail)
         except Exception:
             return {"parse": 1, "url": "", "header": ""}
         header = json.dumps({"User-Agent": _UA})
-        # 先验 m3u8 端点是否活着（现转 HLS，失败就刷新一次）
+        # 先验 m3u8 端点是否活着（现转 HLS）；410/404 是站方判死刑，
+        # 刷新一次、等 5 秒再试，修不好就别给播放器死链
         for attempt in range(2):
             url = self._m3u8_url(aid)
             try:
@@ -358,14 +380,17 @@ class Spider(Spider):
             except Exception:
                 pass
             if attempt == 0:
-                self._post("/api/qsvideo/refresh", {"id": aid})
-        # 兜底：videoPlay 给的直链 m3u8 / 原始 .mov
+                self._post("/api/qsvideo/refresh", {"id": aid}, timeout=30)
+                time.sleep(5)
+        # 兜底：只有站方说链接没坏才给直链；fail 的给网页，不报假网络错
         d = self._get("/api/qsvideo/play", {"id": aid})
-        for key in ("url", "defurl"):
-            u = (d.get(key) or "").strip()
-            if u.startswith("http"):
-                return {"parse": 0, "url": u, "header": header}
-        return {"parse": 1, "url": _SITE + "/#/pages/post/view?id=", "header": ""}
+        if d.get("link_status") == "ok":
+            for key in ("url", "defurl"):
+                u = (d.get(key) or "").strip()
+                if u.startswith("http"):
+                    return {"parse": 0, "url": u, "header": header}
+        page = (_SITE + "/#/pages/post/view?id=%d" % tid) if tid else _SITE
+        return {"parse": 1, "url": page, "header": ""}
 
     def searchContent(self, key, quick, pg):
         try:
@@ -444,3 +469,9 @@ if __name__ == "__main__":
     print("推荐 p1:", len(cat2["list"]), "条")
     sr = sp.searchContent("夫妻", False, 1)
     print("搜索 夫妻:", len(sr["list"]), "条 | pagecount:", sr.get("pagecount"))
+    # 死链视频：站方判 need_repair 的老片，详情要标已失效，播放不给死链
+    det_dead = sp.detailContent(["5627"])
+    dd = det_dead["list"][0] if det_dead["list"] else {}
+    print("死链详情 remarks:", dd.get("vod_remarks"), "| 剧集:", (dd.get("vod_play_url") or "").split("$$$")[0][:40])
+    pc_dead = sp.playerContent("", "5627:12281", None)
+    print("死链播放 parse:", pc_dead.get("parse"), "| url:", (pc_dead.get("url") or "")[:80])
