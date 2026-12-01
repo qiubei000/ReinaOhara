@@ -1,8 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-TVBox影视壳插件 - 三年高考五年模拟
-适配自 lold.py 全自动点播抓取
-"""
+# 三年高考五年模拟 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import sys
 import json
 import random

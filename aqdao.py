@@ -1,25 +1,5 @@
-# coding=utf-8
-#!/usr/bin/python
-"""
-爱情岛论坛 (aqdlt) —— 自动换域名版
+# 爱情岛论坛 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-原理:
-  1. 站点页面是混淆下发的 (crypt_html_js), 解法固定:
-     html 变量先整体反转, 再 decodeURIComponent, 即 unquote(html[::-1])。
-  2. 域名池两个来源, 失效自动切换:
-     a. 发布页 http://s515i.com/ 的跳转脚本里下发的当前线路
-        (vip.aqdmNNN.com:20844 + 38.148.206.x:30019 备用 IP 线);
-     b. 内置种子域名 (2026-11-21 实测可用), 发布页挂了时兜底。
-  3. 每次请求失败或返回内容不对, 自动作废当前域名, 按
-     发布页最新池 -> 种子池 的顺序逐个测活, 第一个能出列表的当选。
-  4. 列表/分类/搜索都是服务端渲染 HTML, 播放页里有明文
-     let video_url = 'https://cdn.aqd-tv.com/.../xxx.m3u8', 直接播。
-
-extend 用法 (可选):
-  - 不填: 全自动
-  - 填一个 http(s) 地址: 作为最高优先级的自定义域名
-  - 填 JSON: {"host": "https://vip.aqdm831.com:20844", "publish": "http://s515i.com/"}
-"""
 import html as html_lib
 import json
 import re

@@ -1,3 +1,5 @@
+# SupJAV FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import base64
 import gzip
 import json

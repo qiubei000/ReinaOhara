@@ -1,30 +1,4 @@
-# -*- coding: utf-8 -*-
-"""别催了 TVBox · Python 爬虫：51暗网（51aw.com）
-
-站点：Typecho + Mirages 主题（与 mahuax 同模板族），服务端直出 HTML。
-- 站点被 CloudFront 前置，国内部分线路会按 SNI 直接 RST；本源对 51aw.com 的
-  请求统一走「CloudFront 主机名当 SNI + Host: 51aw.com」的绕过方式，
-  失败再退回普通直连。
-- 分类：导航 21 个 /category/<slug>/，翻页 /category/<slug>/<N>/
-- 首页：/ 最新，翻页 /page/<N>/
-- 卡片：article 内 meta[itemprop=url] → /archives/<id>/，
-        h2.post-card-title 标题，loadBannerDirect('<封面>')、post-card-info 日期/分类
-- 详情：/archives/<id>/，h1.post-title + meta description，
-        正文里可有多集 <div class="dplayer" data-config='...'>，
-        JSON 的 video.url 即 m3u8（hls.ohjzmm.cn，auth_key 当天过期，
-        所以详情只给文章地址 + ?aw_ep=N，playerContent 现场解析）
-- 搜索：/search/<词>/，翻页 /search/<词>/<N>/
-- 封面：pic.gyezbp.cn 的 jpg 是 AES-128-CBC 密文（海角同款 key/iv），
-        本源纯 Python 解密，本机 127.0.0.1 临时端口懒加载图床
-        （bind 0 随机端口，绑定失败时封面回退原图直链）
-- 播放：AES-128 HLS，crypt.key 与分片均在 tx.doudou520.online，直连 200
-
-别催了壳导入：
-  1. 本文件放到配置根目录 py/ 下
-  2. 配置加：
-     {"key":"aw","name":"51暗网","type":4,"api":"aw",
-      "searchable":1,"quickSearch":0,"filterable":0}
-"""
+# 51暗网 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import hashlib
 import html as _html

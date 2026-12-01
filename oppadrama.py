@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
-# OPPADRAMA v33 - Vidara POST API + Abyss API + Robust Fallback
-# v33 fixes: pure-stdlib bs4 shim (FongMi has no bs4), human-verify cookie flow, BaseSpider fallback
+# OPPADRAMA FongMi 蜘蛛 v33（Kavi，2026-12-01）
+
 import re
 import os
 import time

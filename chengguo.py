@@ -1,4 +1,5 @@
-# -*- coding: utf-8 -*-
+# 橙果短剧 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import json
 import re
 import sys

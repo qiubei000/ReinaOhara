@@ -1,23 +1,5 @@
-# coding=utf-8
-#!/usr/bin/python
-"""
-神秘电影 (sm) —— 自动换域名版
+# 神秘电影 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-结构 (2026-11-21 实测):
-  - 入口 sm65.top 已废, 跳转链: sm65.top -> saodns.com:9527 -> 随机子域导航页
-    (sd41/42/43/45/47.vip), 导航页 vip.js 里明文写着当前线路池:
-    fab = 导航域 (smdy51/52.vip), luo = 内容域 (sm247~sm269.vip)。
-  - 内容域是泛解析: https://任意6位.sm250.vip/ 就能进, 前缀随便编。
-  - 列表页服务端渲染: <a class="vodbox" href="/vid/{id}.html">,
-    标题被 XOR 128 混淆放在 document.write(l('...')) 里, 本文件已内置解码。
-  - 播放页明文: bfz = https://38.je:38/{id}/index.m3u8,
-    但 CDN 有防盗链: 不带 Referer 返回 404, 必须带站点 Referer。
-
-自动换域名:
-  1. 内置种子线路并发测活, 第一个活的当选 (冷启动快);
-  2. 种子全灭才去导航页 vip.js 拉最新线路池再测;
-  3. 请求中途失败自动作废当前域名并切换重试。
-"""
 import html as html_lib
 import json
 import random

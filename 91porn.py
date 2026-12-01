@@ -1,39 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-91porn (91porn.com) - 免费视频 Python 爬虫
-实测 2026-11-29：无 Cloudflare，站内直连 200，服务器 IP 未被封
-- 首页 /index.php：今日热门 24 条（全是 3 天内新片，游客不可播）
-- 列表 v.php?category=<cat>&viewtype=basic&page=<N>：分页有效（hot p1 41 条 p2 46 条，无重叠）
-- 搜索 search_result.php?viewtype=basic&page=1&search_type=videos&search_id=<词>&search_key=&min_duration=0：
-  12 条/页，page 参数无效（p1=p2），只取第一页
-- 详情 view_video.php?viewkey=<key>：标题在 <h4 align=left>，信息在 useraction 区
-  （时长/热度/留言/收藏/积分），封面在 poster='.../thumb/<id>.jpg'
-- 播放：详情页 document.write(strencode2("<url 编码后的 <source src='...' type='video/mp4'>"))
-  直接 unquote 即得 mp4 直链 https://la.btc620.com//mp43/<id>.mp4?st=&e=&t=&k=&f=
-  该链接 302 跳到 https://<n>.rsc.cdn77.org//mp43/<id2>.mp4（同组签名参数），最终 206 video/mp4
-  签名 e= 约 2 小时过期，playerContent 每次播放都重新拉详情页取新鲜链接
-- 3 天内新片：游客打开详情页没有 strencode 播放块，只有“最新视频仅限登录用户观看”
-  的提示，爬虫不绕过；登录后新片也有播放块
-- 登录说明：登录页 login.php 除了用户名/密码，还有图片验证码（captcha.php，字段
-  captcha_input）和浏览器指纹字段（fingerprint / fingerprint2），爬虫无法自己登录。
-  登录版用 cookie：先在手机浏览器里登录 91porn，再把 Cookie 复制到本地配置的 ext
-  里，格式 {"cookie": "CLIPSHARE=...; ..."}，爬虫带着它请求，新片即可播放。
-  cookie 失效后表现与游客相同（新片无播放源），重新登录复制新的即可
-- 传输：必须用 requests。实测 2026-11-29，urllib 带自定义 SSL context（CERT_NONE）
-  在这个站上 TLS 握手超时（8 秒和 20 秒、三组 context 全超时），而 requests 和
-  urllib 默认 context 都 0.6~0.8 秒返回 200；requests 也已在她手机上由探针验证可用
-- 注意：站内用了每请求随机化的混淆 class 名（如 t5c85d8、ub13b0f），
-  解析只用稳定结构标记（<bdi>、video-title、duration、thumb、Views:），绝不用那些 class 名
-- 作者：详情页的作者栏（中文“作者:”或英文“From:”，每次请求随机一种），
-  但游客看不到真名（显示“登录可见”/“Log in to view”），登录后才显示。
-  名字是 CSS 混淆的：<style>.xxx::before{content:attr(data-A)
-  attr(data-B)}</style>，真名拆成几段放在 span 的 data-* 属性里（class 名和
-  attr 名每次请求都随机）。detailContent 用 _author() 以整页唯一的
-  uprofile 链接为锚点，按 content 规则的顺序拼出名字，放到 vod_actor
-  （详情页的“演员”栏）；游客时显示“登录后可见”。列表页上站本身不显示
-  作者，所以列表不加（要加得每个视频多请求一次详情页）
-- Accept-Language: zh-CN 才能拿到中文标题，否则标题是英文翻译版
-"""
+# 91porn FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import re
 import urllib.parse
 import html as _html

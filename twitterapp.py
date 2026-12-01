@@ -1,23 +1,4 @@
-# -*- coding: utf-8 -*-
-"""推特APP · TVBox / dsplayer Python 源（新版接口 ver=3.1.1）
-
-修复说明（2026-11-20）
------------------------
-旧版（ver=1.4.4）写死的 5 个域名后缀 pdcqllfomw.work / hfbtpixjso.work ... 已全部过期，
-DNS 被域名停放商接管（访问返回 welcome 停放页），旧版 CloudFront 源站也只剩默认 nginx。
-也就是说：旧版“没数据”的根因是**后端换了域名和鉴权协议**，不是本地代码写错。
-本版按 App 当前协议（UA 里的 SuiRui/twitter/ver=3.1.1）重写：
-
-  1. 接口域名：https://<随机子域>.opf1x78l.work（服务端泛解析，任意子域可用；随机子域防封锁）
-  2. 登录：POST /api/user/traveler/<动态路径>/login
-       路径 = hex(epoch)[:8]+uuid 前 16 位；密钥 = 路径切片翻转；请求/响应用 AES-128-ECB
-  3. 业务接口：GET 带 deviceId/t/s/aut 头，s = md5(时间戳第 4~8 位)；
-       响应 encData 用 AES-128-CBC 解密，key=iv=token[2:18]
-  4. 播放：/api/m3u8/decode/by/id?videoId= 直接返回带签名的 m3u8，走 localProxy 透传
-  5. 封面：图片前 100 字节被 XOR 加密，走 localProxy 解密后再给播放器
-
-只依赖 Python 标准库（有 pycryptodome 时自动用它加速），不依赖 requests / Crypto 必装。
-"""
+# 推特APP FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import base64
 import gzip

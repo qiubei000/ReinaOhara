@@ -1,23 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-EPORNER (eporner.com) - 免费高清视频站，无需登录，无 Cloudflare
-500 多万部，720p/1080p/4K 直链 mp4（/dload/ 跳转到 CDN，有效期现取现用）
-列表页：首页 65 条（39 + 26 hdy），分类页约 59 条/页，分页 /N/
-详情页 dload 链接含全部画质（240/360/480/720/1080/2160，以实际为准），
-播放入口直接给 dload 链接 + Referer，播放器跟随 302 到 CDN 直链
-实测 FongMi 播放器跟 dload 跳转有问题（报 Container Unsupported），
-所以 playerContent 里先用 Range 请求跟完 302，拿到最终 CDN 直链再交给播放器；
-解析失败时回退到 dload 链接本身
-搜索是 POST /search/（字段名 search），301 跳到 /tag/<词>-<hash>/，翻页 /N/
-分类 87 个（/cats/ 动态取，带封面），首页 8 个类：推荐/最佳/评分/4K/1080p/60FPS/VR/类别
-类别用两级浏览：点开类别列出全部 86 个分类，点分类进虚拟详情，第1-5页选集点播最高画质
-分类封面取 /cats/ 页 categoriesbox 里的 catimg/<n>.jpg 大图（86 个基本都有）
-注意：不登录只能 720p——站方就这样，详情页的下载链接匿名只有 240/360/480/720，
-标 1080p 的片子详情页也只给到 720p；想试更高画质要在手机浏览器登录 eporner，
-把登录后的 Cookie 放到本地配置该站 ext 里 {"cookie": "..."}，有 Cookie 时
-详情页若出现 1080p/2160p 链接会自动多出对应画质选集（她 2026-11-27 实测：
-登录后出现了 1440p/1080p 选集，确认解锁；公开配置里 ext 保持空）
-"""
+# EPORNER FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import json
 import re
 import time

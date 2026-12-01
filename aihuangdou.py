@@ -1,6 +1,4 @@
-# coding=utf-8
-# 黄桃短剧 https://aihuangdou.com/
-# 封面 AES 解密（localProxy）+ 播放鉴权
+# 黄桃短剧 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import re
 import json

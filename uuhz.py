@@ -1,5 +1,5 @@
-# UU黄站 FongMi 蜘蛛 v1.1.2（Kavi，2026-12-01；2026-12-01 修：BaseSpider 四级导入兜底）
-# Rocket 适配版（2026-12-01）：宿主 BaseSpider 不提供 self.net，_fetch 改用 requests；其余原样。
+# UU黄站 FongMi 蜘蛛 v1.1.2（Kavi，2026-12-01）
+
 import gzip
 import html
 import json

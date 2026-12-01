@@ -1,6 +1,4 @@
-# -*- coding: utf-8 -*-
-# 51黑料网 v2 — 封面走本机解密中转
-# TG交流群 https://t.me/hshsjk9
+# 51黑料 FongMi 蜘蛛 v2（Kavi，2026-12-01）
 
 import sys, re, json, html as H, http.client, ssl, threading
 import urllib.error

@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-# 海角社区
+# 海角社区 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import base64
 import concurrent.futures
@@ -114,6 +113,17 @@ class Spider(BaseSpider):
                 token = lines[0]
             if len(lines) >= 2:
                 user_id = lines[1]
+        # 占位文字不算 token：本地模板里的“你的海角token / 你的海角userId”
+        # 是中文占位，直接发出去会让请求头发编码失败、播放拿不到地址，
+        # 还会把详情页“播放需填 token”的提示盖掉。真 token / userId
+        # 都是纯 ASCII，含中文的一律按没填处理。
+        def _is_placeholder(v):
+            v = (v or '').strip().strip('"\'')
+            return (not v) or ('你的' in v) or any(ord(c) > 127 for c in v)
+        if _is_placeholder(token):
+            token = ''
+        if _is_placeholder(user_id):
+            user_id = ''
         if token:
             self._token = token
         if user_id:
@@ -193,8 +203,14 @@ class Spider(BaseSpider):
 
     def _auth_headers(self):
         h = {'X-HJ-Internal': '1'}
+        # 非 ASCII 的 token 发不出去（请求头只能 latin-1），直接不带，
+        # 避免整次请求编码失败；_parse_extend 已把中文占位清掉，这里是兜底。
         if self._token:
-            h['x-user-token'] = self._token
+            try:
+                self._token.encode('ascii')
+                h['x-user-token'] = self._token
+            except Exception:
+                pass
         if self._user_id:
             h['x-user-id'] = str(self._user_id)
         return h

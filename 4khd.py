@@ -1,31 +1,4 @@
-# coding=utf-8
-# 4KHD https://www.4khd.com/ — HD Beautiful Girls 图集站
-# WordPress 站：列表走 HTML（轻量），详情走 WP REST API（干净）
-# 每套图集是图片集（不是视频）：详情点开用 pics:// 看图，
-# 原图下载走 TeraBox 链接，解压密码 4KHD（站内写明）
-#
-# v4 封面换图床（2026-11-26）：
-# i0.wp.com 在她手机网络上打不开（Photon 限流 429 + 疑似
-# 域名不通），封面和两条看图线路全灭。改走 weserv 图片代理：
-# 原图在 Google 图床 yt4.googleusercontent.com 上，站内地址
-# pic.4khd.com/<path> 302 跳过去时路径第 2 段末尾的 l 会变成 I
-#（12 张实测全是这个规律），先按这个规律换算成 yt4 地址，
-# 再包一层 https://images.weserv.nl/?url=yt4...&w=850/1000
-#（Cloudflare 代理，国内可达，有缓存，不再吃 Photon 限流）。
-# weserv 直接代理 i0.wp.com 会 400，所以必须先换算到 yt4。
-# WebHomeTV 是 FongMi 的分支（同包名 com.fongmi.android.tv、同份
-# py2.json 配置、同款 Chaquopy Python 爬虫），列表/搜索/详情
-# 原样通用。差别只在看图：FongMi 有 pics:// 图集浏览器，
-# WebHomeTV 那边没有公开文档确认支持 pics://，所以详情给两条线路：
-# “图集”走 pics:// 分段（FongMi 用），“单张”每集一张直链图
-# （不依赖 pics:// 的壳子用，壳子按 isVideoFormat 把 .webp 当
-# 可播地址处理）。两条线用同一套分流后的图地址。
-# 图床是 WordPress Photon（i0.wp.com），一次并行拉 12 张封面或
-# 118 张原图会被限流 429，全部变 broken 图。修复：
-# 1) 图片分流到 i0/i1/i2/i3 四个 Photon 子域名，按 URL 哈希分配；
-# 2) 封面用站内同款 ?resize=850,1158（小图 JPEG），正文图用 ?w=1000；
-# 3) 图集按 20 张分段（图集 1-20 / 21-40 …），不再一次把 118 张
-#    塞进一条超长的 pics:// 里，分段加载才不会一次被限流。
+# 4KHD FongMi 蜘蛛 v4（Kavi，2026-12-01）
 
 import html as _html
 import json

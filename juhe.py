@@ -1,47 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-亚洲视频合集（五站合一）爬虫（TVBox / FongMi / OK影视 等）
-================================================
-合并了五个成人视频站，一个文件当五个源用：
-- 6chua.com（图片 CDN：pic.6chua.com）
-- newasiantube.com（图片 CDN：public.newasiantube.com）
-- homejavp.com（图片 CDN：gallery.homejavp.com）
-- jiajianjian.com（图片 CDN：pics.jiajianjian.com）
-- megapsite.com（图片 CDN：i.megapsite.com；和前四站同后端）
+# 亚洲合集 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-用法：像以前一样导入 OK影视即可。分类名前带站名区分，
-如「6chua·亚洲」「新亚·亚洲」「HJAVP·亚洲」「JJJ·亚洲」「MEGA·亚洲」；搜索会同时搜
-五个站并合并结果；点进详情、播放时按 vod_id 里的站名前缀
-自动走对应站点的解析。
-
-标题中文：四个站都有自带的中文版（/zh/），列表标题直接取中文版
-的机翻标题；中文版打不开时（6chua 的 /zh/ 有时会 403）自动退回
-英文版。视频页本身没有中文版，所以详情页标题用的是列表里的
-中文标题（编在 vod_id 里带过去）。机翻质量一般，番号、代码类
-标题翻不出来，会保持原样。
-
-各站页面结构（2026-11-24 实测）：
-- 卡片：6chua 是 <div class=ugu>，newasiantube 是 <ul class="thumbs"><li>，
-  homejavp 是 <div class=uos>，jiajianjian 是 <div class=yc>；首页/分类卡片 href 是 /c/?g=...&t=...&i=...&c=...
-  （302 跳到视频页），搜索卡片 href 是直链 /?video= 或 /?v= 或 /?content=。
-- 前四站视频页都有 <video poster="..."> 和
-  <source src="https://<图床>/hls/v1/p/<vid>/<签名>/master.m3u8">，
-  m3u8 带签名、带时效，播放时必须现取现播（实测 480p/720p 可播）。
-- 前四站首页/分类的 ?page= 是假的：第 2 页起内容和第 1 页完全相同，
-  所以分类只返回第 1 页；搜索的翻页是真的。
-- newasiantube 有排序：/<分类>/、/<分类>/newest-videos/、/<分类>/longest-videos/。
-- 注意：newasiantube 少量卡片是外站链接，/c/ 会跳到合作站
-  asianpornone.com 的分类页而不是视频页，那种播不了，会退回网页打开。
-- megapsite.com 和前四站同后端：卡片是 <div class=xjy>，href 是 /c/?g=...&t=...&i=...&c=...
-  （302 跳到 /<分类>/?content=<vid>），搜索卡片直接就是 /<分类>/?content=<vid>，
-  封面是 //i.megapsite.com/a/cache1869/...（分类）或 /t2/...jpg（搜索）；
-  视频页有 <video poster="//i.megapsite.com/vs/<vid>.jpg"> 和签名的 m3u8，
-  时长在 knownDuration（秒）。有中文版（/zh/，机翻）；首页是分类索引、没有视频，
-  所以推荐取 /asian/。分类的 ?page= 是假的（第 2 页和第 1 页相同），
-  搜索的翻页是真的（/?q=关键词&page=N）。
-
-vod_id 格式：<站名>|<卡片 href>，如 6chua|/c/?g=...、nat|/?v=...。
-"""
 import re
 import time
 from html import unescape

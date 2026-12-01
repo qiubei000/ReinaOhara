@@ -1,33 +1,4 @@
-# coding=utf-8
-# !/usr/bin/python
-
-"""
-花都影院 (huaduys.org) —— TVBox / 默影视 / 影视仓 / OK影视 / PickTV 通用 Spider
-
-站点实际结构（2026-11 复核，苹果CMS V10 系 stui 模板）：
-  首页       /
-  导航分类   /vodtype/{slug}.html        (中文字幕/无字幕/国产/欧美/动漫)
-  列表筛选   /vodshow/{tid}-{area}-{by}-{class}-{lang}-{letter}-{level}-{order}-{page}-{state}-{tag}-{year}.html
-  详情页     /voddetail{id}.html         (注意：id 前面没有斜杠)
-  播放页     /vodplay/{id}-{线路}-{集数}.html
-  搜索页     /vodsearch/-------------.html?wd={关键词}
-  搜索分页   /vodsearch/{关键词}----------{页码}---.html
-
-播放地址：播放页内 var player_data={"encrypt":2,...,"url":"..."}，
-url 为 base64(percent-encoded)，先 base64 解码再 unquote 得到 m3u8。
-站点有"请不要频繁操作"限流页，遇到时等待后重试。
-
-筛选说明（站点真实支持的能力）：
-  - 类型：子频道（糖心Vlog / 国产精品 / 中字无码 ...），用子频道 slug 作为 tid；
-  - 剧情：标签筛选（player_data 页面无标签，列表页标签来自 vod_class/tag，走 URL 第 10 段）；
-  - 字母：A-Z；
-  - 排序：按时间 / 按人气 / 按点赞。
-  站点没有年代、地区、语言字段（详情页、筛选页均无对应数据，vodshow 的
-  area/lang/year 段传值一律无结果），因此不提供这些无效筛选项。
-
-多地址轮换：默认 7 个域名，任一失效自动切换；
-extend 可用 {"host": "https://a.com,https://b.com"} 或 {"hosts": ["https://a.com"]} 覆盖。
-"""
+# 花都影院 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import base64
 import html

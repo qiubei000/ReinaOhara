@@ -1,22 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-HStream · BieCuiLe Python Spider
-版本：1.5.0
-适配：BieCuiLe 1.1.5（TVBox 风格 Python Spider）
-站点：https://hstream.moe
-
-功能：
-- Browse 四组标签筛选 / 官网排序 / 搜索 / 分页
-- 详情封面、简介、剧集列表
-- CSRF 会话播放接口
-- 按官网播放 API 探测 DASH 画质与 CDN，线路名称与实际地址严格对应
-- MP4 备用线路经过 Range 请求验证后才展示
-- 修复集数名称识别与线路选择回退错误
-- 请求会话复用、超时控制、基础缓存、错误提示
-
-分类说明：Browse 的 Actions、Genres、Types、Appearance 标签按截图录入；筛选请求使用官网 tags[index] 参数。\n依赖：requests
-说明：仅访问站点公开页面及当前会话有权访问的内容；需要登录的内容请在站点正常登录后自行配置 Cookie。
-"""
+# HStream FongMi 蜘蛛 v1.5.0（Kavi，2026-12-01）
 
 import json
 import re

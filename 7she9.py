@@ -1,19 +1,5 @@
-# -*- coding: utf-8 -*-
-"""妻社 7she9.com — FongMi Python spider.
+# 妻社 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-原理（2026-12-01 实测）：
-- 站点是 uni-app H5 单页应用，接口全部走同源明文 JSON：GET /api/...，
-  无登录、无加密、无签名、无 Cloudflare，游客直接调。
-- 分类来自 /api/qsconfig/init 的 homeTabs（动态取，失败用内置 fallback）；
-  视频总表用 threadList content_type=video；版块用 fid（= source_fid）。
-- 详情 /api/qsthread/detail：attachData 里 viewType=video 的附件是视频，
-  带 aid / url（直链 .mov）/ play_alts（m3u8）；viewType=image 的是图片。
-- 播放走 /api/qsvideo/m3u8?id=<aid>&r=<时间戳>：服务器现转 HLS，
-  返回真 manifest，分片在 7she1.com 带 sig 参数；失效时调
-  /api/qsvideo/refresh 刷新一次，再不行退到 videoPlay 的 defurl / 直链。
-- 封面是相对路径 /uploads/...，前面拼站址就是真 JPEG；无需解密，
-  所以不需要像含羞草那样起本机转播服务。
-"""
 import json
 import re
 import ssl

@@ -1,3 +1,5 @@
+# onejapanese18 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 from html import unescape as _unescape
 import base64
 import json

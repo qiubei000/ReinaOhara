@@ -1,12 +1,5 @@
-# coding=utf-8
-"""
-XNXX 源 (影视/TVBox Python 接口)
+# XNXX FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-- 列表页服务端渲染, 正则解析 thumb-block
-- 播放页提取 html5player 的 setVideoHLS 签名 m3u8 (多码率), 无 HLS 时回退 MP4
-- 播放时现取签名地址, 避免列表/详情缓存导致链接过期
-- 多域名并发探测 + 会话中自动换线 (xnxx.com / xnxx.gold)
-"""
 import re
 import sys
 import html as html_lib

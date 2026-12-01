@@ -1,31 +1,5 @@
-# -*- coding: utf-8 -*-
-# =============================================================================
-# hd.rip.py — HD.Rip 全球电视频道直播 · 默影视 / TVBox Python 源
-# 站点：https://hd.rip/  （IPTV 直播站，223 个在线频道，H.264 / HEVC）
-#
-# 实测接口（2026-11-25）：
-#   频道清单  GET /api/config.php
-#             -> {"channels":[{"id","name","codec","ok","logo","intro","epg","sub"}...],
-#                 "offline_ids":[...], "stats":{"total","online","hidden"}, ...}
-#             logo 是站内相对路径，前置 https://hd.rip 即原图（实测 200 image/png）。
-#   播放地址  GET /api/play.php?id=<频道id>
-#             -> {"id","name","codec","url":"https://hd.rip/stream/<流名>/playlist.m3u8?tid=..&ct=..&tsum=..&e=..&s=..","sig_ttl":3600}
-#             必须先访问首页拿会话 Cookie hdrip_s，否则返回 {"error":"stream_denied"}。
-#             m3u8 是签名地址，且签名绑定 Referer = 该频道页 /channel/<id>-<slug>；
-#             Referer 用首页或裸 /channel/<id> 都 403 stream_denied（实测）。
-#   节目表    GET /api/epg.php?id=<频道id>  -> 今明两天节目单（详情里附频道页链接）
-#   搜索      站点没有服务端搜索接口（app.js 本地过滤频道名），本源同样本地过滤。
-#   分类      站点没有题材分类接口，只有「全部 / H.264 / HEVC / 收藏 / 离线」筛选条；
-#             本源按频道名与简介归入地区/题材桶，只作浏览用，不改动站点数据。
-#
-# 风控：play.php 有服务端频控（每分钟 60 次），本源单次取址、失败不重试。
-# 起播只能进默影视壳实测；若报 stream_denied，属站点风控或地区限制。
-#
-# 排版（本次调整）：
-#   - 分类级：homeContent 的 class 里带 type_flag="2"（网格）
-#   - 卡片级：_item() 里带 style={"type":"rect","ratio":1.78}（16:9 横版大图）
-#   - 两者叠加：一横排两个 16:9 大图
-# =============================================================================
+# HD.Rip FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import json
 import os
 import re

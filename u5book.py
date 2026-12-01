@@ -1,6 +1,4 @@
-# coding=utf-8
-# 尤物百科 https://u5book.com/
-# 分类/UP主与官网对齐 + 封面/播放修复
+# 尤物百科 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import re
 import time

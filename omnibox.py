@@ -1,28 +1,5 @@
-# -*- coding: utf-8 -*-
-# @name 影探
-# @version 1.0.1
+# 影探 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
-"""Kishuto —— TVBox / 影视仓 多源聚合源 · OmniBox 适配版
-
-OmniBox 适配说明：
-  应用户要求已收敛为【仅影探源】：顶层 Spider.ORDER 只保留 ('yt',)，其余 10 个源
-  （小山/小鸡/橘汁新/四源4K/河豚/片帝/咕噜直连/FoFo/稀饭/找剧直连）的分类与派发全部舍弃。
-  影探聚合类内部仍保留其自身的 4 源补线路能力（影探4K + 咕噜 + 橘汁 + 找剧），
-  这属于「影探」分组自身的线路，不是顶层其他分组。
-  代码库原样保留全部 11 个子源的协议实现（ECDH / AES / protobuf / 私有签名等均为纯标准库，
-  未使用的源不再被 ORDER 派发），仅在外层增加 OmniBox 五 handler（home/category/detail/search/play）：
-  - 单例 Spider() 复用聚合派发、跨源补线路、失败换源逻辑；
-  - TVBox 的 n/v 筛选项转成 OmniBox 的 name/value；
-  - 聚合后的 vod_play_from/vod_play_url（$$$/#/$ 分隔）转成 vod_play_sources；
-  - 播放码沿用原 _enc_play 的 k1/k2 编码，play handler 直接回灌 playerContent 解码。
-  原 TVBox 说明保留如下：
-
-  影探聚合(4源) · 稀饭动漫(4源) · 小鸡看看 · FoFo影院 · 小山影视 · 枫叶影院(至臻/蓝光) · 橘汁新网关4K · 四源4K专线(天堂/布布/华谊/苹果)
-  分类/搜索按 tag 前缀派发，详情页跨源按标题补线路，播放按 id 派发回原源。
-  本文件由 build_kishuto.py 自动生成。
-"""
-
-# ==================== 版本（必须放在最前：被聚合代码在模块级引用） ====
 CODE_VERSION = '20261111.010000'
 UPDATE_URL = 'https://gitee.com/tao060702/tvbox/raw/master/update_kishuto.json'
 

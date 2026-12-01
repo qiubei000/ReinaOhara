@@ -1,22 +1,4 @@
-# -*- coding: utf-8 -*-
-# JAVHD
-#
-# 真网站 javhd.com（Vue SSR + API），不是 App API。
-# 模块 JAVHD解锁VIP 只改前端标志位（GUEST→MEMBER、藏试看文案、
-# 去 blur、player_api/sources 改 premium 标志），播放本身是 B1：
-# 游客态直接调 GET /zh/player_api?videoId=<playerId>（仅
-# X-Requested-With 头）就拿到 4 档完整 mp4 直链，premium 标签
-# 视频也一样（实测 131412 premium，1080p 3.64GB 完整全片）。
-# 签名 token 形如 <base64>,<unix_ts>，ts 约取流后 +20 分钟过期，
-# 所以播放一律现调 player_api 取新鲜地址，绝不缓存签名 URL。
-#
-# 两套 id 别混用：列表 id（content id，如 59152/88630）≠ playerId
-# （cms_id，如 119105/131410）。content_block 的 studioUrl 末尾
-# -<playerId> 可直接取；分类/搜索 fragment 的 link-content 需再拉
-# 视频页从 player_api?videoId= 或 cms_id= 取 playerId。
-# 坑：视频页请求别带 XHR 头（带了 500）；分页走
-# pagination_params.next（…/justadded/all/<N>），?page=N 无效；
-# content_block 的 video 字段是 5 秒预告，不是正片。
+# JAVHD FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import gzip
 import json

@@ -1,22 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-ONE一个 - BieCuiLe Python Spider
-版本：0.4.0
-目标：BieCuiLe 1.1.5 / Python Spider（TVBox 风格接口）\n修复：封面 CDN 顺序、图片字段兼容、扩展封面字段识别（不复用其他视频封面）
-
-本版基于原始 one一个.webox.js 的 API 逻辑移植：
-- 官方分类标签：欧美=1、日本=2、国产=3、直播=4
-- 视频流 model_id：6、3；按月分页并合并排序
-- article/search、article/detail、collection_list
-- bootstrap 下发的 image/resource/flutter_img/video/video_hls/audio 等域名
-- video_download、video_file、video_hls、video_hls_h265 等播放线路
-
-依赖：requests；AES 优先 pycryptodome，其次 cryptography，最后纯 Python 实现
-（FongMi / WebHomeTV 没有 Crypto 也能跑）。
-返回值按 FongMi / WebHomeTV 通用规范返回 dict。
-v0.4.0 修复：dict 返回、纯 Python AES 兜底、BaseSpider 四级导入、
-去掉失效种子域名、localProxy 标准返回。
-"""
+# ONE一个 FongMi 蜘蛛 v0.4.1（Kavi，2026-12-01）
 
 import base64
 import hashlib

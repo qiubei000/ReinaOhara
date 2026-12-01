@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-  
+# PornTube FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+
 import re
 import json
 import base64

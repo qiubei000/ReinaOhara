@@ -1,16 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-绯夜 feiye.py — FongMi / WebHomeTV Python spider
-站: https://feiye-17f.pages.dev/ （绯夜 · 深夜放映厅）
-源: 苹果CMS JSON API，三条线路 /api/ /api2/ /api3/（各是一套独立片库），
-    无登录、无加密、无签名，直接返回 vod_pic / vod_play_url。
-播放: 直链 m3u8（720p 变体），片头 10~15 秒赞助广告是视频自带的，
-    壳子从头播会先看到广告，无法跳过。
-封面: 直链 https JPEG。
-分类/视频 ID 均带线路前缀 L1:/L2:/L3:，三条线路的同名分类、同号视频互不冲突。
-v2: 继承 BaseSpider（海角同款多级 import 兜底）；SSL opener 改为懒加载，
-    不再在 import 时建 context（v1 在 FongMi 里报爬虫加载失败）。
-"""
+# 绯夜 FongMi 蜘蛛 v2（Kavi，2026-12-01）
+
 import gzip
 import json
 import re

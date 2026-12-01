@@ -1,43 +1,4 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-PornHD3X (https://www9.pornhd3x.tv) -> PeekPro 接口脚本
-=====================================================
-
-站点是一套自建 CMS (ASP.NET) 的欧美片库:
-    列表    /premium-porn-hd/page-N     40 条/页
-    分类    /category/{slug}/page-N
-    工作室  /studio/{slug}/page-N
-    女优    /pornstar/{slug}/page-N
-    标签    /tag/{slug}/page-N
-    搜索    /search/{kw}/page-N
-    详情    /movies/{slug}
-    播放    /ajax/get_sources/{episode}/{hash}  -> m3u8
-
-播放链路(页面脚本里那套签名, 已还原):
-    1. 详情页取 episode-id
-    2. 生成 6 位随机串 r
-    3. cookie:  <盐[13:37]> + episode + <盐[40:64]>  =  r
-    4. hash = md5(episode + r + 盐串)
-    5. GET /ajax/get_sources/{episode}/{hash}?count=1&mobile=false
-       (必须带 X-Requested-With 和上面那个 cookie, 否则返回空)
-
-片源是 "PNG 包装的 HLS": m3u8 里的分片实际是 PNG 文件,
-PNG 头(IEND)之后跟一段填充, 再往后就是标准 MPEG-TS(720p h264+aac)。
-本脚本内置本地代理, 实时把分片解包成 TS, 播放器直接播就行。
-
-两种用法:
-
-1) 当 PeekPro 的 py 接口脚本导入
-   对外暴露 class Spider(homeContent / categoryContent / detailContent /
-   searchContent / playerContent ...) + 同名模块级函数 + main(action, *args)
-
-2) 本地起服务, 走 HTTPS 接口(标准 CMS 协议)
-   python3 pornhd3x_peekpro.py serve --port 8899
-   接口地址: http://<ip>:8899/api.php/provide/vod/
-
-零第三方依赖, 纯标准库。
-"""
+# PornHD3X FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
 
 import base64
 import hashlib
