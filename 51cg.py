@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-51吃瓜 v7（基于 v6，只修页码类型）
+51吃瓜 v8（基于 v7，多视频帖子全量选集）
 
-v6 教训：FongMi 传进来的 pg 是字符串（如 '1'），不是 int；`pg <= 1`
-直接报 TypeError。搜索还能显示诊断卡，分类的异常处理里又用了
-`%d` 格式化这个字符串，处理异常时自己也崩了，整个调用抛回给
-FongMi → 分类显示空白。v7 入口处统一把 pg 转成 int（转不了就当 1），
-诊断文案改用 %s，异常处理本身不再可能崩。
+每日大赛是大赛投稿帖，一个帖子里有 10 条参赛视频（每条各有 H265 版），
+v7 只取了页面里第一个 video / video_h265，剩下 9 条播不到。v8 把
+_video_urls 改成取全部（按顺序去重）：单视频帖子保持原样（在线播放 +
+H265 两个选集）；多视频帖子在线播放给 视频1..视频N，另加 H265 线路
+给 视频1..视频N；播放 id 带序号（play@@pid@@i、play@@pid@@i@@h265），
+老 id（无序号）仍按第 1 条播。诊断卡带【v8】标记。
 """
 import re
 import threading
@@ -17,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from base.spider import Spider as BaseSpider
 
-_VERSION = 'v7'
+_VERSION = 'v8'
 _DIAG = {'fetch': '', 'parse': ''}
 
 
@@ -567,16 +568,22 @@ class Spider(BaseSpider):
 
     # -- 详情 --
     def _video_urls(self, html):
-        """返回 (主 m3u8, h265 m3u8)，都没有返回 (None, None)"""
-        main = None
-        m = re.search(r'"video":\{"url":"([^"]+)"', html)
-        if m:
-            main = m.group(1).replace('\\/', '/')
-        h265 = None
-        m2 = re.search(r'"video_h265":\{"url":"([^"]+)"', html)
-        if m2:
-            h265 = m2.group(1).replace('\\/', '/')
-        return main, h265
+        """返回 (主 m3u8 列表, h265 m3u8 列表)，按页面顺序去重。
+
+        大赛投稿帖一个帖子里有多个视频（每条各有 H265 版），只取第一条
+        会丢掉其余投稿；单视频帖子列表长度为 1，行为与之前一致。
+        """
+        mains = []
+        for u in re.findall(r'"video":\{"url":"([^"]+)"', html):
+            u = u.replace('\\/', '/')
+            if u not in mains:
+                mains.append(u)
+        h265s = []
+        for u in re.findall(r'"video_h265":\{"url":"([^"]+)"', html):
+            u = u.replace('\\/', '/')
+            if u not in h265s:
+                h265s.append(u)
+        return mains, h265s
 
     def _post_body(self, html):
         """正文 div（平衡匹配），拿不到返回 ''"""
@@ -648,9 +655,9 @@ class Spider(BaseSpider):
             return {'list': []}
         m = re.search(r'<title>(.*?)</title>', html, re.S)
         title = self._clean(m.group(1)).split(' | ')[0] if m else ''
-        main, h265 = self._video_urls(html)
+        mains, h265s = self._video_urls(html)
         body = self._strip_ads(self._post_body(html))
-        links = self._content_links(body, pid) if not main else []
+        links = self._content_links(body, pid) if not mains else []
         imgs = self._content_images(body)
         imgs = [_cover_url(u) for u in imgs if u]  # 正文图同样加密，走中转
         content = self._clean(body)[:300]
@@ -672,12 +679,21 @@ class Spider(BaseSpider):
             vod['vod_pic'] = _cover_url(vod['vod_pic'])
         sources = []
         urls = []
-        if main:
-            sources.append('在线播放')
-            eps = ['在线播放$play@@' + pid]
-            if h265 and h265 != main:
-                eps.append('H265$play@@%s@@h265' % pid)
-            urls.append('#'.join(eps))
+        if mains:
+            if len(mains) == 1:
+                sources.append('在线播放')
+                eps = ['在线播放$play@@' + pid]
+                if h265s and h265s[0] != mains[0]:
+                    eps.append('H265$play@@%s@@h265' % pid)
+                urls.append('#'.join(eps))
+            else:
+                sources.append('在线播放')
+                urls.append('#'.join('视频%d$play@@%s@@%d' % (i + 1, pid, i)
+                                     for i in range(len(mains))))
+                if h265s:
+                    sources.append('H265')
+                    urls.append('#'.join('视频%d$play@@%s@@%d@@h265' % (i + 1, pid, i)
+                                         for i in range(len(mains))))
         if links:
             sources.append('合集选集')
             eps = ['%s$post:%s' % (t[:30], u) for u, t in links]
@@ -701,18 +717,28 @@ class Spider(BaseSpider):
         if id == 'diagplay':
             return {'parse': 0, 'url': '', 'header': {}}
         pid = id
+        idx = 0
         h265 = False
         if id.startswith('play@@'):
             parts = id.split('@@')
             pid = parts[1]
-            h265 = len(parts) > 2 and parts[2] == 'h265'
+            for p in parts[2:]:
+                if p == 'h265':
+                    h265 = True
+                elif p.isdigit():
+                    idx = int(p)
         elif id.startswith('post:'):
             pid = id.split(':', 1)[1]
         html, host = self._http('/archives/%s/' % pid, marker='post-content')
-        main, h265_url = self._video_urls(html)
-        url = h265_url if (h265 and h265_url) else main
-        if not url:
+        mains, h265s = self._video_urls(html)
+        if not mains:
             return {'parse': 0, 'url': '', 'header': {}}
+        idx = min(idx, len(mains) - 1)
+        url = None
+        if h265 and idx < len(h265s) and h265s[idx]:
+            url = h265s[idx]
+        if not url:
+            url = mains[idx]
         return {'parse': 0, 'url': url,
                 'header': {'User-Agent': self.UA, 'Referer': host + '/'}}
 
