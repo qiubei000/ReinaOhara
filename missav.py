@@ -1,4 +1,4 @@
-#MissAV FongMi 蜘蛛 v1.0.0（Kavi，2026-12-02）
+#MissAV FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
 import gzip
 import html as html_mod
 import http.cookiejar
@@ -239,6 +239,60 @@ class Spider(BaseSpider):
         }
         if referer:
             headers["Referer"] = referer
+        net = getattr(self, "net", None)
+        if net is not None and hasattr(net, "req"):
+            options = {
+                "headers": headers,
+                "timeout": 8000,
+                "buffer": 3
+            }
+            resp = None
+            err = ""
+            for attempt in (1, 2):
+                try:
+                    resp = net.req(target_url, options)
+                except Exception as e:
+                    err = str(e)
+                    resp = None
+                if resp is None:
+                    break
+                code = int(resp.get("code") or 0)
+                if code not in (451, 403, 429) or attempt == 2:
+                    break
+                try:
+                    net.sleep(500)
+                except Exception:
+                    time.sleep(0.5)
+            if resp is not None:
+                code = int(resp.get("code") or 0)
+                raw = resp.get("content") or b""
+                if isinstance(raw, str):
+                    raw = raw.encode("utf-8", "ignore")
+                head = resp.get("headers") or {}
+                head_l = {}
+                for k, v in head.items():
+                    head_l[str(k).lower()] = v
+                enc = str(head_l.get("content-encoding") or "").lower()
+                try:
+                    if "gzip" in enc:
+                        raw = gzip.decompress(raw)
+                    elif "deflate" in enc:
+                        raw = zlib.decompress(raw)
+                except Exception:
+                    pass
+                try:
+                    text = raw.decode("utf-8", "ignore")
+                except Exception:
+                    text = ""
+                return {
+                    "code": code,
+                    "text": text,
+                    "bytes": raw,
+                    "content": raw,
+                    "headers": head_l,
+                    "err": "",
+                    "final_url": target_url
+                }
         code = 0
         raw = b""
         head = {}
