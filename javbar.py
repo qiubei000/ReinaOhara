@@ -1,4 +1,4 @@
-#Javbar FongMi 蜘蛛 v1.0.7（Kavi，2026-12-02）
+#Javbar FongMi 蜘蛛 v1.0.8（Kavi，2026-12-02）
 try:
     from base.spider import Spider as BaseSpider
 except ImportError:
@@ -385,7 +385,68 @@ class Spider(BaseSpider):
             'Accept-Language': 'ja-JP,ja;q=0.9,en;q=0.8',
         }
         try:
-            if 'streamtape.com/e/' in embed or 'streamtape.com/v/' in embed:
+            if 'streamtape.com/e/' in embed or 'streamtape.com/v/' in embed or 'streamtape.to/' in embed:
+                html = self._get(embed, headers={
+                    'Referer': 'https://javbar.com/',
+                    'User-Agent': self.ua,
+                }) or ''
+                url = ''
+                paths = []
+                for m in re.finditer(
+                    r"""\(['"]([^'"]*get_video\?id=[^'"]+)['"]\)\.substring\((\d+)\)""",
+                    html
+                ):
+                    s, n = m.group(1), int(m.group(2))
+                    path = s[n:]
+                    ctx = html[max(0, m.start() - 90):m.start()]
+                    paths.append((path, 'botlink' in ctx))
+                paths.sort(key=lambda x: (0 if x[1] else 1, 0 if x[0].startswith('/get_video') else 1))
+                for path, _ in paths:
+                    if 'get_video?id=' not in path or 'token=' not in path:
+                        continue
+                    path = path.strip()
+                    if path.startswith('m/'):
+                        url = 'https://streamtape.com/' + path[2:]
+                    elif path.startswith('/'):
+                        url = 'https://streamtape.com' + path
+                    elif path.startswith('get_video'):
+                        url = 'https://streamtape.com/' + path
+                    else:
+                        idx = path.find('get_video?')
+                        if idx >= 0:
+                            url = 'https://streamtape.com/' + path[idx:]
+                        else:
+                            continue
+                    break
+                if not url:
+                    for pat in (
+                        r'id="botlink"[^>]*>([^<]*get_video[^<]*)',
+                        r'id="robotlink"[^>]*>([^<]*get_video[^<]*)',
+                        r'id="ideoolink"[^>]*>([^<]*get_video[^<]*)',
+                    ):
+                        m = re.search(pat, html)
+                        if m:
+                            raw = m.group(1).strip().strip('"\'')
+                            if raw.startswith('//'):
+                                url = 'https:' + raw
+                            elif raw.startswith('/'):
+                                url = 'https://streamtape.com' + raw
+                            else:
+                                url = 'https://streamtape.com/' + raw.lstrip('/')
+                            break
+                if url and 'get_video?id=' in url and 'token=' in url:
+                    url = url.replace('streamtape.com/streamtape.com/', 'streamtape.com/')
+                    if 'stream=' not in url:
+                        url = url + ('&' if '?' in url else '?') + 'stream=1'
+                    return {
+                        'parse': 0,
+                        'playUrl': '',
+                        'url': url,
+                        'header': {
+                            'User-Agent': self.ua,
+                            'Referer': embed,
+                        }
+                    }
                 return {
                     'parse': 1,
                     'playUrl': '',
