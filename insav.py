@@ -1,4 +1,4 @@
-#INSAV FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
+#INSAV FongMi 蜘蛛 v1.0.3（Kavi，2026-12-02）
 import base64
 import gzip
 import hashlib
@@ -210,22 +210,6 @@ class Spider(BaseSpider):
         self._opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler(context=ctx))
         return self._opener
     def _post_outer(self, url, body, headers):
-        net = getattr(self, "net", None)
-        if net is not None and hasattr(net, "req"):
-            try:
-                resp = net.req(url, {"method": "POST", "headers": headers, "data": body, "timeout": 8000, "buffer": 3})
-                if isinstance(resp, dict) and not resp.get("error"):
-                    raw = resp.get("content") or b""
-                    if isinstance(raw, str):
-                        raw = raw.encode("utf-8", "ignore")
-                    try:
-                        outer = json.loads(raw.decode("utf-8", "ignore"))
-                    except Exception:
-                        outer = None
-                    if isinstance(outer, dict) and outer.get("data"):
-                        return outer
-            except Exception:
-                pass
         sess = self._get_session()
         if sess is not None:
             try:
@@ -244,7 +228,24 @@ class Spider(BaseSpider):
                 return outer
         except Exception:
             pass
+        net = getattr(self, "net", None)
+        if net is not None and hasattr(net, "req"):
+            try:
+                resp = net.req(url, {"method": "POST", "headers": headers, "data": body, "timeout": 8000, "buffer": 3})
+                if isinstance(resp, dict) and not resp.get("error"):
+                    raw = resp.get("content") or b""
+                    if isinstance(raw, str):
+                        raw = raw.encode("utf-8", "ignore")
+                    try:
+                        outer = json.loads(raw.decode("utf-8", "ignore"))
+                    except Exception:
+                        outer = None
+                    if isinstance(outer, dict) and outer.get("data"):
+                        return outer
+            except Exception:
+                pass
         return None
+
     def _api(self, endpoint, params=None):
         try:
             c = {"site": 1, "device": 1, "timestamp": int(time.time() * 1000)}
@@ -258,7 +259,7 @@ class Spider(BaseSpider):
             s += "NRkw0g3iJLDvw5tJ5PuVt5276z0SOuyL"
             c["encode_sign"] = hashlib.md5(s.encode("utf-8")).hexdigest()
             body = json.dumps({"post-data": self._aes_cbc_encrypt(json.dumps(c, separators=(",", ":")))}, separators=(",", ":"))
-            headers = {"Content-Type": "application/json", "suffix": "NWSdef", "lang": "zh", "User-Agent": self._ua}
+            headers = {"Content-Type": "application/json", "suffix": "NWSdef", "lang": "zh", "Origin": self.siteUrl, "Referer": self.siteUrl + "/", "User-Agent": self._ua}
             outer = self._post_outer(self.siteUrl + "/api/" + endpoint, body, headers)
             if not outer:
                 return {}
