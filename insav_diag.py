@@ -1,4 +1,4 @@
-#INSAV诊断 FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
+#INSAV诊断 FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
 import base64
 import gzip
 import hashlib
@@ -460,13 +460,29 @@ class Spider(BaseSpider):
         try:
             res = self._api("video/lists", {"page": 1, "limit": 5, "site": 1})
             if not res:
-                cards.append(self._diag_card(5, "_api解密", "空：解密失败或无返回"))
+                cards.append(self._diag_card(5, "api code", "空"))
+                cards.append(self._diag_card(6, "api msg", "解密失败"))
+                cards.append(self._diag_card(7, "api items", "0"))
             else:
                 data = res.get("data") or {}
                 items = data.get("data") or []
-                cards.append(self._diag_card(5, "_api解密", "code=%s msg=%s items=%d" % (res.get("code"), str(res.get("msg") or "")[:20], len(items))))
+                cards.append(self._diag_card(5, "api code", str(res.get("code"))))
+                cards.append(self._diag_card(6, "api msg", str(res.get("msg") or "")[:14]))
+                cards.append(self._diag_card(7, "api items", str(len(items))))
         except Exception as e:
-            cards.append(self._diag_card(5, "_api解密", "异常 %s %s" % (type(e).__name__, str(e)[:40])))
+            cards.append(self._diag_card(5, "api code", "异常"))
+            cards.append(self._diag_card(6, "api msg", str(e)[:14]))
+            cards.append(self._diag_card(7, "api items", "0"))
+        try:
+            res2 = self._api("video/lists", {"page": 1, "limit": 5, "site": 1, "device": 2})
+            if not res2:
+                cards.append(self._diag_card(8, "api2 code", "空"))
+            else:
+                data2 = res2.get("data") or {}
+                items2 = data2.get("data") or []
+                cards.append(self._diag_card(8, "api2 code", str(res2.get("code")) + "/" + str(len(items2))))
+        except Exception as e:
+            cards.append(self._diag_card(8, "api2 code", "异常"))
         return {"list": cards}
 
     def categoryContent(self, tid, pg, filter, extend):
