@@ -1,4 +1,4 @@
-#INSAV诊断 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-02）
+#INSAV诊断 FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
 import base64
 import gzip
 import hashlib
@@ -457,6 +457,16 @@ class Spider(BaseSpider):
                 cards.append(self._diag_card(4, "urllib POST接口", "ok %.1fs JSON解析失败 len=%d" % (dt, len(raw))))
         except Exception as e:
             cards.append(self._diag_card(4, "urllib POST接口", "异常 %s %s" % (type(e).__name__, str(e)[:40])))
+        try:
+            res = self._api("video/lists", {"page": 1, "limit": 5, "site": 1})
+            if not res:
+                cards.append(self._diag_card(5, "_api解密", "空：解密失败或无返回"))
+            else:
+                data = res.get("data") or {}
+                items = data.get("data") or []
+                cards.append(self._diag_card(5, "_api解密", "code=%s msg=%s items=%d" % (res.get("code"), str(res.get("msg") or "")[:20], len(items))))
+        except Exception as e:
+            cards.append(self._diag_card(5, "_api解密", "异常 %s %s" % (type(e).__name__, str(e)[:40])))
         return {"list": cards}
 
     def categoryContent(self, tid, pg, filter, extend):
