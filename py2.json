@@ -711,19 +711,19 @@
       "filterable": 1
     },
     {
-      "key": "insav.py",
-      "name": "INSAV",
+      "key": "insav_diag2.py",
+      "name": "INSAV诊断2",
       "type": 3,
-      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/insav.py",
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/insav_diag2.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "insav_diag2.py",
-      "name": "INSAV诊断2",
+      "key": "insav2.py",
+      "name": "INSAV",
       "type": 3,
-      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/insav_diag2.py",
+      "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/insav2.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
