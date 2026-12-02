@@ -1,4 +1,4 @@
-#Hanime1 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-02）
+#Hanime1 FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
 
 import gzip
 import html.parser
@@ -578,20 +578,67 @@ class Spider(BaseSpider):
                 lines.append("相关推荐：" + "、".join(top))
         return "\n".join(lines)
 
-    def _episodes(self, name, vid, related):
+    def _ep_no(self, title):
+        m = re.search(r"(?:第)?(\d+)\s*[話话集]?$", title or "")
+        if m:
+            try:
+                return int(m.group(1))
+            except Exception:
+                return None
+        return None
+
+    def _playlist_episodes(self, text):
+        eps = []
+        seen = set()
+        for m in re.finditer(
+            r'data-href="https?://[^"]*watch\?v=(\d+)"', text
+        ):
+            vid = m.group(1)
+            if vid in seen:
+                continue
+            seen.add(vid)
+            seg = text[m.start():m.start() + 3000]
+            tm = re.search(
+                r'<h4 class="video-title">\s*<a[^>]*>(.*?)</a>',
+                seg,
+                re.S,
+            )
+            title = ""
+            if tm:
+                title = self._clean_episode_name(
+                    re.sub(r"<[^>]+>", "", tm.group(1))
+                )
+            if title:
+                eps.append({"id": vid, "name": title})
+        return eps
+
+    def _episodes(self, name, vid, playlist):
         main_name = self._clean_episode_name(name)
         if not main_name:
             main_name = "正片"
+        eps = []
+        seen = set()
+        for item in playlist or []:
+            if not item.get("id") or not item.get("name"):
+                continue
+            if item["id"] in seen:
+                continue
+            seen.add(item["id"])
+            eps.append({"id": item["id"], "name": item["name"]})
+        if vid not in seen:
+            eps.append({"id": vid, "name": main_name})
+        eps.sort(
+            key=lambda e: (
+                self._ep_no(e["name"]) is None,
+                self._ep_no(e["name"]) or 0,
+            )
+        )
         lines = []
         for res in _RESOLUTIONS:
-            parts = [main_name + "$" + "/watch?v=" + vid + "@" + res]
-            for item in related:
-                item_name = item["name"]
-                if not item_name:
-                    continue
-                parts.append(
-                    item_name + "$" + "/watch?v=" + item["id"] + "@" + res
-                )
+            parts = [
+                e["name"] + "$" + "/watch?v=" + e["id"] + "@" + res
+                for e in eps
+            ]
             lines.append("#".join(parts))
         return "$$$".join(lines)
 
@@ -648,6 +695,7 @@ class Spider(BaseSpider):
             remarks = "Hanime1 | " + duration
         content = self._vod_content(name, desc, related, vid)
         pic = pic_url if pic_url else ""
+        playlist = self._playlist_episodes(text)
         vod = {
             "vod_id": vid,
             "vod_name": name,
@@ -660,7 +708,7 @@ class Spider(BaseSpider):
             "vod_director": "",
             "vod_content": content,
             "vod_play_from": "$$$".join(_LINE_NAMES),
-            "vod_play_url": self._episodes(name, vid, related),
+            "vod_play_url": self._episodes(name, vid, playlist),
             "vod_bg": pic,
             "vod_background": pic,
             "vod_banner": pic,
