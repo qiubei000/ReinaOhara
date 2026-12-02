@@ -1,7 +1,8 @@
-#Beeg FongMi 蜘蛛 v1.0.0（Kavi，2026-12-03）
+#Beeg FongMi 蜘蛛 v1.0.1（Kavi，2026-12-03）
 
 import gzip
 import json
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -28,7 +29,7 @@ class Spider(BaseSpider):
     STORE = 'https://store.externulls.com'
     UA = ('Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
           '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')
-    TIMEOUT = 15
+    TIMEOUT = 10
     PER_PAGE = 20
 
     def getName(self):
@@ -126,6 +127,7 @@ class Spider(BaseSpider):
         }
         vod['vod_year'] = ''
         vod['vod_actor'] = tags[0] if tags else ''
+        vod['vod_tag'] = ' / '.join(tags)
         vod['_views'] = views
         vod['_likes'] = likes
         vod['_dur'] = dur
@@ -160,6 +162,28 @@ class Spider(BaseSpider):
             if v:
                 vods.append(v)
         return self._clean(vods), p
+
+    def _variants(self, vid):
+        path = self._get('%s/video/play_url/%d' % (self.STORE, vid)).decode('utf-8', 'ignore').strip()
+        if not path or path.startswith('{'):
+            return []
+        master = self._get('https://video.beeg.com/' + path).decode('utf-8', 'ignore')
+        found = []
+        for m in re.finditer(r'RESOLUTION=\d+x(\d+)[^\n]*\n(//[^\s]+\.m3u8)', master):
+            try:
+                h = int(m.group(1))
+            except Exception:
+                continue
+            found.append((h, 'https:' + m.group(2)))
+        found.sort(key=lambda x: -x[0])
+        out = []
+        seen = set()
+        for h, url in found:
+            if h in seen:
+                continue
+            seen.add(h)
+            out.append(('%dp' % h, url))
+        return out
 
     def homeContent(self, filter):
         classes = [{'type_id': 'index', 'type_name': '最新'}]
@@ -207,15 +231,28 @@ class Spider(BaseSpider):
         v = self._vod(item)
         if not v:
             return {'list': []}
-        v['vod_play_from'] = 'Beeg'
-        v['vod_play_url'] = str(vid) + '$' + str(vid)
         v['vod_remarks'] = (v.get('_dur') or '') + ('  %s次播放' % v.get('_views') if v.get('_views') else '')
+        try:
+            variants = self._variants(vid)
+        except Exception:
+            variants = []
+        if variants:
+            v['vod_play_from'] = '$$$'.join([label for label, _ in variants])
+            v['vod_play_url'] = '$$$'.join(['%d$%s' % (vid, url) for _, url in variants])
+        else:
+            v['vod_play_from'] = 'Beeg'
+            v['vod_play_url'] = str(vid) + '$' + str(vid)
         out = {k: val for k, val in v.items() if not k.startswith('_')}
         return {'list': [out]}
 
     def playerContent(self, flag, id, vipFlags):
+        sid = str(id)
+        if sid.startswith('http'):
+            return {'parse': 0, 'url': sid,
+                    'header': json.dumps({'User-Agent': self.UA,
+                                          'Referer': 'https://beeg.com/'}, ensure_ascii=False)}
         try:
-            vid = int(str(id).lstrip('-'))
+            vid = int(sid.lstrip('-'))
         except Exception:
             return {'parse': 0, 'url': '', 'header': ''}
         try:
