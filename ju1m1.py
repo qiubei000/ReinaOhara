@@ -1,4 +1,4 @@
-# 含羞草 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-01）
+#含羞草 FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
 
 import base64
 import binascii
@@ -10,7 +10,7 @@ import time
 
 try:
     import requests
-except ImportError:  # pragma: no cover
+except ImportError:
     requests = None
 
 import urllib.parse
@@ -18,22 +18,31 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:
-    from base.spider import Spider
-except ImportError:  # pragma: no cover
-    class Spider(object):
-        pass
+    from base.spider import Spider as BaseSpider
+except ImportError:
+    try:
+        from base.spider import BaseSpider
+    except ImportError:
+        try:
+            from spider import Spider as BaseSpider
+        except ImportError:
+            try:
+                from spider import BaseSpider
+            except ImportError:
+                class BaseSpider:
+                    pass
 
-# ---------------------------------------------------------------- 基础配置
+
 _API_HOSTS = ("https://a82o.j3mqn.com", "https://a64x.gbr2q.com")
-_AES_KEY = b"B77A9FF7F323B5404902102257503C2F"   # AES-256
-_AES_IV = b"B77A9FF7F323B540"                    # 取前 16 字节
-_IMG_KEY = b"46cc793c53dc451b"                   # 封面 AES-128-ECB
+_AES_KEY = b"B77A9FF7F323B5404902102257503C2F"
+_AES_IV = b"B77A9FF7F323B540"
+_IMG_KEY = b"46cc793c53dc451b"
 _UA = ("Mozilla/5.0 (Linux; Android 14; Redmi K70) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
-_SITE = "https://www.ju1m1.com"
+_SITE = "https://www.baidu.com"
+_LANDING_URL = "https://www.fi11.xyz/"
 _PAGE_LEN = 20
 _COVER_PORT_RANGE = (10040, 10060)
-
 _CATS = [
     ("new", "今日上新"),
     ("hot", "最热"),
@@ -43,6 +52,7 @@ _CATS = [
     ("17", "日韩"),
     ("23", "欧美"),
     ("29", "动漫"),
+    ("hotvip", "正在热播"),
     ("pay:3", "付费精选"),
     ("pay:4", "会员精选"),
     ("pkg", "量贩优选"),
@@ -70,10 +80,9 @@ _CATS = [
     ("kw:三上悠亚", "女优·三上悠亚"),
     ("kw:葵司", "女优·葵司"),
     ("kw:河北彩花", "女优·河北彩花"),
-    
 ]
 
-# ---------------------------------------------------------------- 纯 Python AES
+
 _SBOX = [
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
     0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
@@ -113,7 +122,6 @@ def _mul(a, b):
 
 
 class _PureAES(object):
-    """最小纯 Python AES，支持 128/192/256 位密钥的单块加解密。"""
 
     def __init__(self, key):
         self.nk = len(key) // 4
@@ -202,7 +210,6 @@ def _pkcs7_pad(data):
 
 
 def _strip_pad(data):
-    """先试 PKCS7，不行就去尾部 0 填充（列表封面用 0 填充）。"""
     if not data:
         return data
     n = data[-1]
@@ -223,7 +230,7 @@ try:
         return c.decrypt(data)
 
     _USE_CRYPTO = True
-except Exception:  # pragma: no cover
+except Exception:
     def _aes_cbc_encrypt(key, iv, data):
         a = _PureAES(key)
         out = b""
@@ -247,17 +254,15 @@ except Exception:  # pragma: no cover
 
 
 def _aes_b64(plain):
-    """站内 enc()：AES-256-CBC + PKCS7，返回 Base64 密文。"""
     if isinstance(plain, str):
         plain = plain.encode("utf-8")
     return base64.b64encode(_aes_cbc_encrypt(_AES_KEY, _AES_IV, plain)).decode("ascii")
 
 
 def _decrypt_cover_bytes(raw):
-    """把 .aes 封面文件解成 JPEG 字节；失败返回 None。"""
     if not raw:
         return None
-    # 文件内容本身是 Base64 文本
+
     try:
         text = raw.decode("ascii").strip()
         text += "=" * (-len(text) % 4)
@@ -270,7 +275,7 @@ def _decrypt_cover_bytes(raw):
         pt = _strip_pad(_aes_ecb_decrypt(_IMG_KEY, data))
     except Exception:
         return None
-    # 解出来是 data:image/...;base64,... 或直接就是 JPEG
+
     if pt[:2] == b"\xff\xd8":
         return pt
     try:
@@ -287,14 +292,12 @@ def _decrypt_cover_bytes(raw):
     return None
 
 
-# ---------------------------------------------------------------- 封面本机服务
 _COVER_CACHE = {}
 _COVER_LOCK = threading.Lock()
 _COVER_STATE = {"port": 0, "server": None}
 
 
 def _http_get_bytes(url, timeout=25):
-    """取一个远端地址的字节；requests 优先，urllib 兜底。"""
     if requests is not None:
         try:
             r = requests.get(url, headers={"User-Agent": _UA}, timeout=timeout)
@@ -316,9 +319,8 @@ def _abs_url(base, ref):
 
 
 class _LocalHandler(BaseHTTPRequestHandler):
-    """本机服务：/cover 解密封面；/play.m3u8、/seg、/key 转播 HLS。"""
 
-    def log_message(self, *args):  # 静默
+    def log_message(self, *args):
         pass
 
     def _fail(self, code, body=b""):
@@ -365,7 +367,6 @@ class _LocalHandler(BaseHTTPRequestHandler):
         self._send_bytes(img, "image/jpeg")
 
     def _serve_play(self, qs):
-        """/play.m3u8?u=<master 地址>：取 master→取 variant→重写为本机地址后返回。"""
         master = (qs.get("u") or [""])[0]
         if not master:
             self._fail(400, b"missing u")
@@ -381,7 +382,7 @@ class _LocalHandler(BaseHTTPRequestHandler):
         except Exception:
             self._fail(502, b"master decode failed")
             return
-        # 找 variant 行
+
         variant_ref = None
         for line in mtext.splitlines():
             line = line.strip()
@@ -389,7 +390,7 @@ class _LocalHandler(BaseHTTPRequestHandler):
                 variant_ref = line
                 break
         if not variant_ref:
-            # master 本身就是单级列表，直接重写它
+
             vtext, vbase = mtext, master
         else:
             vurl = _abs_url(master, variant_ref)
@@ -410,7 +411,7 @@ class _LocalHandler(BaseHTTPRequestHandler):
                     s = s[:m.start(1)] + base_local + "/key?u=" + ku + s[m.end(1):]
                 out.append(s)
             elif s and not s.startswith("#"):
-                # 分片：相对路径→绝对地址，再走本机中转
+
                 seg_url = _abs_url(vbase, s)
                 su = urllib.parse.quote(seg_url, safe="")
                 out.append(base_local + "/seg?u=" + su)
@@ -456,12 +457,10 @@ class _LocalHandler(BaseHTTPRequestHandler):
             self._fail(404, b"not found")
 
 
-# 旧名保留，供 _start_cover_server 引用
 _CoverHandler = _LocalHandler
 
 
 def _fetch_cover(url):
-    """下载 .aes 并解密成 JPEG。"""
     raw = _http_get_bytes(url, timeout=20)
     if raw is None:
         try:
@@ -490,7 +489,6 @@ def _start_cover_server():
     return 0
 
 
-# ---------------------------------------------------------------- 工具
 def _fmt_len(sec):
     try:
         sec = int(sec)
@@ -512,16 +510,85 @@ def _fmt_num(n):
         return "%.1f万" % (n / 10000.0)
     return str(n)
 
-
 def _is_no_preview_cover(cover):
     if not cover:
         return False
     return bool(re.search(r"/aes/cover/video/[0-9a-f]{32}\.aes", cover))
 
+def _http_get_bytes_one(url, timeout=3):
+    if requests is not None:
+        try:
+            r = requests.get(url, headers={"User-Agent": _UA}, timeout=timeout)
+            if r.status_code == 200:
+                return r.content
+            return None
+        except Exception:
+            return None
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": _UA})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+    except Exception:
+        return None
 
-class Spider(Spider):
+def _site_reachable(url, timeout=3):
+    try:
+        if requests is not None:
+            r = requests.get(url + "/home", headers={"User-Agent": _UA},
+                             timeout=timeout)
+            return r.status_code == 200 and "nasuiyile" in r.text
+        req = urllib.request.Request(url + "/home", headers={"User-Agent": _UA})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            return "nasuiyile" in resp.read(8192).decode("utf-8", "ignore")
+    except Exception:
+        return False
+
+
+def _resolve_latest_site():
+    try:
+        raw = _http_get_bytes_one(_LANDING_URL, timeout=3)
+        if not raw:
+            return None
+        html = raw.decode("utf-8", "ignore")
+        m = re.search(r"window\.location\.href\s*=\s*['\"](https?://[^'\"]+)['\"]", html)
+        if m:
+            raw = _http_get_bytes_one(m.group(1), timeout=3)
+            if not raw:
+                return None
+            html = raw.decode("utf-8", "ignore")
+        m = re.search(r'data-clipboard-text\s*=\s*"(https?://[a-zA-Z0-9.-]+)"', html)
+        if m:
+            return m.group(1).rstrip("/")
+        m = re.search(r"最新地址[^<]{0,60}(https?://[a-zA-Z0-9.-]+)", html)
+        if m:
+            return m.group(1).rstrip("/")
+    except Exception:
+        pass
+    return None
+
+
+class Spider(BaseSpider):
+    _site = _SITE
     def getName(self):
         return "含羞草"
+    def _ensure_site(self):
+        if getattr(self, "_site_checked", False):
+            return self._site
+        self._site = self._pick_site()
+        self._site_checked = True
+        return self._site
+
+    def _pick_site(self):
+        if _site_reachable(_SITE):
+            return _SITE
+        latest = None
+        for _ in range(2):
+            latest = _resolve_latest_site()
+            if latest:
+                break
+        return latest or _SITE
 
     def init(self, extend=""):
         self._sess = None
@@ -531,22 +598,23 @@ class Spider(Spider):
             except Exception:
                 self._sess = None
         self._host_idx = 0
-        self._cover_port = _start_cover_server()
+        self._site = _SITE
+        self._site_checked = False
+        self._cover_port = 0
         return {"code": 0, "msg": "init ok"}
 
-    # ---- 网络 ----
+
     def _headers(self, referer):
         return {
             "User-Agent": _UA,
             "Content-Type": "application/json",
-            "Origin": _SITE,
+            "Origin": self._site,
             "Referer": referer,
             "source": "4",
             "Did": "1",
         }
 
     def _post(self, path, body, referer):
-        """加密 POST，两个网关轮换重试；返回解析后的 JSON dict，失败返回 {}。"""
         payload = {
             "endata": _aes_b64(json.dumps(body, separators=(",", ":"), ensure_ascii=False)),
             "ents": _aes_b64(str(int(time.time()) + 60 * (-480))),
@@ -574,17 +642,18 @@ class Spider(Spider):
                 continue
         return {}
 
-    # ---- 封面 ----
+
     def _pic(self, aes_url):
-        """把 .aes 封面地址换成本机解密服务地址；服务起不来时返回空。"""
         if not aes_url:
             return ""
+        if not self._cover_port:
+            self._cover_port = _start_cover_server()
         if self._cover_port:
             u = urllib.parse.quote(aes_url, safe="")
             return "http://127.0.0.1:%d/cover?u=%s" % (self._cover_port, u)
         return ""
 
-    # ---- 列表项 ----
+
     def _vod(self, v):
         vid = v.get("id")
         name = (v.get("name") or "").strip()
@@ -613,14 +682,14 @@ class Spider(Spider):
                 out.append(item)
         return out
 
-    # ---- TVBox 接口 ----
+
     def homeContent(self, filter):
         classes = [{"type_id": tid, "type_name": name} for tid, name in _CATS]
-        # 首页 list 留空：避免播放器把首页内容另起一个“推荐”页，和分类重复
+
         return {"class": classes, "list": [], "filters": {}}
 
     def homeVideoContent(self):
-        # 同上，不给播放器自带的推荐页留内容
+
         return {"list": []}
 
     def categoryContent(self, tid, pg, filter, extend):
@@ -631,11 +700,10 @@ class Spider(Spider):
         if pg < 1:
             pg = 1
         tid = str(tid)
-        
         if tid == "gather":
             d = self._post("/gather/getList",
                            {"page": pg, "length": _PAGE_LEN, "gatherType": 1},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -652,12 +720,12 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
-        
+
         if tid == "hotvip":
             d = self._post("/videos/getList",
                            {"page": pg, "length": _PAGE_LEN,
                             "orderType": 2, "payType": [4]},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -674,6 +742,7 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
+
         if tid.startswith("pay:"):
             try:
                 pay_type = int(tid[4:])
@@ -682,7 +751,7 @@ class Spider(Spider):
             d = self._post("/videos/getList",
                            {"page": pg, "length": _PAGE_LEN,
                             "payType": [pay_type], "orderType": 1},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -699,10 +768,11 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
+
         if tid == "pkg":
             d = self._post("/videoPackage/getList",
                            {"page": pg, "length": _PAGE_LEN},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -719,6 +789,7 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
+
         if tid.startswith("tag:"):
             try:
                 tag_id = int(tid[4:])
@@ -727,7 +798,7 @@ class Spider(Spider):
             d = self._post("/videos/getList",
                            {"page": pg, "length": _PAGE_LEN,
                             "tagId": tag_id, "orderType": 1},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -744,6 +815,7 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
+
         if tid.startswith("type:"):
             try:
                 type_id = int(tid[5:])
@@ -752,7 +824,7 @@ class Spider(Spider):
             d = self._post("/videos/getList",
                            {"page": pg, "length": _PAGE_LEN,
                             "typeId": type_id, "orderType": 1},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -769,6 +841,7 @@ class Spider(Spider):
                 "limit": 90,
                 "total": total,
             }
+
         if tid.startswith("subj:"):
             try:
                 sid = int(tid[5:])
@@ -778,7 +851,7 @@ class Spider(Spider):
             d = self._post("/videos/getList",
                            {"subjectId": sid, "page": pg, "length": subj_len,
                             "orderType": 2},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -789,17 +862,18 @@ class Spider(Spider):
             if pagecount > 500:
                 pagecount = 500
             return {
-                "list": self._list(data.get("list") or [], drop_no_preview=False),
+                "list": self._list(data.get("list") or [], drop_no_preview=True),
                 "page": pg,
                 "pagecount": pagecount,
                 "limit": 90,
                 "total": total,
             }
+
         if tid.startswith("kw:"):
             kw = tid[3:]
             d = self._post("/base/globalSearch",
                            {"key": kw, "page": pg, "length": _PAGE_LEN, "type": 1},
-                           _SITE + "/home")
+                           self._site + "/home")
             data = d.get("data") or {}
             total = data.get("count") or 0
             try:
@@ -831,8 +905,9 @@ class Spider(Spider):
                 body["typeId"] = int(tid)
             except Exception:
                 body["typeId"] = 0
+
             body["orderType"] = 1
-        d = self._post("/videos/getList", body, _SITE + "/home")
+        d = self._post("/videos/getList", body, self._site + "/home")
         data = d.get("data") or {}
         total = data.get("count") or 0
         try:
@@ -910,20 +985,19 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         raw = str(ids[0]).strip()
-        # 合集卡片：点开列出里面的视频当剧集
+
         if raw.startswith("gather:"):
             try:
                 gid = int(raw[7:])
             except Exception:
                 return {"list": []}
             d = self._post("/gather/getDetail", {"gatherId": gid},
-                           _SITE + "/home")
+                           self._site + "/home")
             info = (d.get("data") or {}).get("info") or {}
             if not info:
                 return {"list": []}
             name = (info.get("name") or "").strip()
             vids = info.get("videos") or []
-            # 播不了的老视频按封面去掉
             eps = []
             for v in vids:
                 if _is_no_preview_cover(v.get("coverImgUrl") or ""):
@@ -956,13 +1030,14 @@ class Spider(Spider):
                 "vod_play_from": "含羞草",
                 "vod_play_url": "#".join(eps),
             }]}
+
         if raw.startswith("pkg:"):
             try:
                 pid = int(raw[4:])
             except Exception:
                 return {"list": []}
             d = self._post("/videoPackage/getDetail", {"videoPackageId": pid},
-                           _SITE + "/home")
+                           self._site + "/home")
             info = (d.get("data") or {}).get("info") or {}
             if not info:
                 return {"list": []}
@@ -1003,7 +1078,7 @@ class Spider(Spider):
         except Exception:
             return {"list": []}
         d = self._post("/videos/getInfo", {"videoId": vid},
-                       _SITE + "/play/video/%d" % vid)
+                       self._site + "/play/video/%d" % vid)
         data = d.get("data") or {}
         info = data.get("info") or {}
         if not info:
@@ -1025,7 +1100,7 @@ class Spider(Spider):
             remarks.append("VIP")
         elif info.get("point"):
             remarks.append("付费 %s钻" % info.get("point"))
-        # 站方没给试看的老片：点播放也播不了，在详情里先标出来
+
         if not data.get("canPlay") and not data.get("canPrePlay"):
             remarks.append("无试看·暂不能播")
         vod = {
@@ -1044,10 +1119,10 @@ class Spider(Spider):
         return {"list": [vod]}
 
     def _play_url(self, cdn_url):
-        """把 CDN 的 m3u8 换成本机转播地址，播放器只跟本机打交道，
-        避免它直接解析带长签名的 master 列表时报 Manifest Malformed。"""
         if not cdn_url or not cdn_url.startswith("http"):
             return ""
+        if not self._cover_port:
+            self._cover_port = _start_cover_server()
         if self._cover_port:
             u = urllib.parse.quote(cdn_url, safe="")
             return "http://127.0.0.1:%d/play.m3u8?u=%s" % (self._cover_port, u)
@@ -1058,16 +1133,18 @@ class Spider(Spider):
             vid = int(str(id).strip().split("$")[-1])
         except Exception:
             return {"parse": 1, "url": "", "header": ""}
-        referer = _SITE + "/play/video/%d" % vid
+        referer = self._site + "/play/video/%d" % vid
         info_d = self._post("/videos/getInfo", {"videoId": vid}, referer)
         info_data = info_d.get("data") or {}
         can_play = info_data.get("canPlay")
         can_pre = info_data.get("canPrePlay")
+
         if can_play:
             d = self._post("/videos/v2/getUrl", {"videoId": vid}, referer)
             url = ((d.get("data") or {}).get("url") or "").strip()
             if url.startswith("http"):
                 return {"parse": 0, "url": self._play_url(url), "header": ""}
+
         if can_pre:
             d = self._post("/videos/getPreUrl", {"videoId": vid}, referer)
             url = ((d.get("data") or {}).get("url") or "").strip()
@@ -1076,13 +1153,15 @@ class Spider(Spider):
                 if full != url:
                     return {"parse": 0, "url": self._play_url(full), "header": ""}
                 return {"parse": 0, "url": self._play_url(url), "header": ""}
-        # 兜底：仍可免费试看的直接给试看地址；否则打开网页
+
         if can_pre:
             d = self._post("/videos/getPreUrl", {"videoId": vid}, referer)
             url = ((d.get("data") or {}).get("url") or "").strip()
             if url.startswith("http"):
                 return {"parse": 0, "url": self._play_url(url), "header": ""}
-        return {"parse": 1, "url": referer, "header": ""}
+
+        self._ensure_site()
+        return {"parse": 1, "url": self._site + "/play/video/%d" % vid, "header": ""}
 
     def searchContent(self, key, quick, pg):
         try:
@@ -1096,7 +1175,7 @@ class Spider(Spider):
             return {"list": []}
         d = self._post("/base/globalSearch",
                        {"key": key, "page": pg, "length": _PAGE_LEN, "type": 1},
-                       _SITE + "/home")
+                       self._site + "/home")
         data = d.get("data") or {}
         total = data.get("count") or 0
         try:
@@ -1105,7 +1184,7 @@ class Spider(Spider):
             total = 0
         pagecount = (total + _PAGE_LEN - 1) // _PAGE_LEN if total else 1
         return {
-            "list": self._list(data.get("infos") or [], drop_no_preview=False),
+            "list": self._list(data.get("infos") or [], drop_no_preview=True),
             "page": pg,
             "pagecount": pagecount,
             "limit": 90,
@@ -1120,60 +1199,3 @@ class Spider(Spider):
 
     def localProxy(self, param):
         return [200, "video/MP2T", None, ""]
-
-
-# ---------------------------------------------------------------- 本地自测
-if __name__ == "__main__":
-    import sys
-    sys.path.insert(0, "/tmp/ghgbases")
-    sp = Spider()
-    print("init:", sp.init())
-    print("crypto:", "pycryptodome" if _USE_CRYPTO else "pure-python")
-    print("cover port:", sp._cover_port)
-    hc = sp.homeContent(None)
-    print("home classes:", len(hc["class"]), "| list:", len(hc["list"]))
-    cat = sp.categoryContent("new", 1, None, None)
-    print("今日上新 p1:", len(cat["list"]), "条 | pagecount:", cat["pagecount"])
-    if cat["list"]:
-        print("  首条:", cat["list"][0]["vod_name"][:30], "|", cat["list"][0]["vod_remarks"])
-        vid = cat["list"][0]["vod_id"]
-        det = sp.detailContent([vid])
-        print("详情:", det["list"][0]["vod_name"][:30] if det["list"] else "空",
-              "|", det["list"][0]["vod_remarks"] if det["list"] else "")
-        pc = sp.playerContent("", vid, None)
-        print("播放 parse:", pc.get("parse"), "| url 前80:", (pc.get("url") or "")[:80])
-        # 本机转播的 m3u8 应能直接取回且为完整全片
-        if pc.get("url", "").startswith("http://127.0.0.1"):
-            import urllib.request as _u2
-            import re as _re
-            try:
-                with _u2.urlopen(pc["url"], timeout=30) as resp:
-                    pl = resp.read().decode("utf-8", "ignore")
-                infs = _re.findall(r"#EXTINF:([\d.]+)", pl)
-                print("本机转播 m3u8:", resp.status, "| 段数:", len(infs),
-                      "| 总时长:", round(sum(float(x) for x in infs), 1), "秒",
-                      "| 含本机分片:", "/seg?u=" in pl, "| 含本机key:", "/key?u=" in pl)
-                # 取第一个本机分片
-                m = _re.search(r"(http://127\.0\.0\.1:\d+/seg\?u=[^\s]+)", pl)
-                if m:
-                    with _u2.urlopen(m.group(1), timeout=30) as resp2:
-                        seg = resp2.read()
-                    print("本机分片:", resp2.status, len(seg), "bytes |", resp2.headers.get("Content-Type"))
-            except Exception as e:
-                print("本机转播失败:", type(e).__name__, str(e)[:100])
-    cat2 = sp.categoryContent("4", 1, None, None)
-    print("国产 p1:", len(cat2["list"]), "条 | total:", cat2.get("total"))
-    sr = sp.searchContent("AI", False, 1)
-    print("搜索 AI:", len(sr["list"]), "条 | total:", sr.get("total"))
-    # 封面本机服务
-    if cat["list"] and sp._cover_port:
-        import urllib.request as _u
-        pic = cat["list"][0]["vod_pic"]
-        print("封面地址:", pic[:80])
-        try:
-            with _u.urlopen(pic, timeout=25) as resp:
-                body = resp.read()
-            print("封面服务:", resp.status, len(body), "bytes |",
-                  resp.headers.get("Content-Type"), "| JPEG头:", body[:2] == b"\xff\xd8")
-        except Exception as e:
-            print("封面服务失败:", type(e).__name__, str(e)[:100])
