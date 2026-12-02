@@ -1,4 +1,4 @@
-#INSAV FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
+#INSAV FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
 import base64
 import gzip
 import hashlib
@@ -213,7 +213,7 @@ class Spider(BaseSpider):
         net = getattr(self, "net", None)
         if net is not None and hasattr(net, "req"):
             try:
-                resp = net.req(url, {"method": "POST", "headers": headers, "data": body, "timeout": 15000, "buffer": 3})
+                resp = net.req(url, {"method": "POST", "headers": headers, "data": body, "timeout": 8000, "buffer": 3})
                 if isinstance(resp, dict) and not resp.get("error"):
                     raw = resp.get("content") or b""
                     if isinstance(raw, str):
@@ -229,7 +229,7 @@ class Spider(BaseSpider):
         sess = self._get_session()
         if sess is not None:
             try:
-                r = sess.post(url, data=body.encode("utf-8"), headers=headers, timeout=15)
+                r = sess.post(url, data=body.encode("utf-8"), headers=headers, timeout=8)
                 outer = json.loads(r.text)
                 if isinstance(outer, dict) and outer.get("data"):
                     return outer
@@ -237,7 +237,7 @@ class Spider(BaseSpider):
                 pass
         try:
             req = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method="POST")
-            with self._get_opener().open(req, timeout=15) as resp:
+            with self._get_opener().open(req, timeout=8) as resp:
                 raw = resp.read()
             outer = json.loads(raw.decode("utf-8", "ignore"))
             if isinstance(outer, dict) and outer.get("data"):
