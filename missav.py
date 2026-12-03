@@ -1,4 +1,4 @@
-#MissAV FongMi 蜘蛛 v1.0.1（Kavi，2026-12-02）
+#MissAV FongMi 蜘蛛 v1.0.2（Kavi，2026-12-02）
 import gzip
 import html as html_mod
 import http.cookiejar
@@ -1410,6 +1410,45 @@ class Spider(BaseSpider):
             url = params.get("url") or ""
         if not url or not str(url).startswith("http"):
             return [400, "text/plain", b"bad url"]
+        net = getattr(self, "net", None)
+        if net is not None and hasattr(net, "req"):
+            try:
+                resp = net.req(
+                    str(url),
+                    {
+                        "headers": {
+                            "User-Agent": self._ua,
+                            "Referer": self.siteUrl + "/",
+                            "Accept": "*/*"
+                        },
+                        "timeout": 8000,
+                        "buffer": 3
+                    }
+                )
+            except Exception:
+                resp = None
+            if resp is not None:
+                code = int(resp.get("code") or 0)
+                if 200 <= code < 300:
+                    data = resp.get("content") or b""
+                    if isinstance(data, str):
+                        data = data.encode("utf-8", "ignore")
+                    head = resp.get("headers") or {}
+                    head_l = {}
+                    for k, v in head.items():
+                        head_l[str(k).lower()] = v
+                    enc = str(head_l.get("content-encoding") or "").lower()
+                    try:
+                        if "gzip" in enc:
+                            data = gzip.decompress(data)
+                        elif "deflate" in enc:
+                            data = zlib.decompress(data)
+                    except Exception:
+                        pass
+                    if data and len(data) <= 20 * 1024 * 1024:
+                        mime = self._mime_of(data)
+                        if mime:
+                            return [200, mime, data]
         data = b""
         code = 0
         err = ""
