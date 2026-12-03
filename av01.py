@@ -1,4 +1,4 @@
-#AV01 FongMi 蜘蛛 v1.0.0（Kavi，2026-12-03）
+#AV01 FongMi 蜘蛛 v1.0.1（Kavi，2026-12-03）
 
 import gzip
 import json
@@ -307,12 +307,13 @@ class Spider(BaseSpider):
             variants = self._variants(vid)
         except Exception:
             variants = []
+        ep = item.get('dvd_id') or v.get('vod_name') or str(vid)
         if variants:
             v['vod_play_from'] = '$$$'.join([label for label, _ in variants])
-            v['vod_play_url'] = '$$$'.join(['%d$%s' % (vid, url) for _, url in variants])
+            v['vod_play_url'] = '$$$'.join(['%s$%s' % (ep, url) for _, url in variants])
         else:
             v['vod_play_from'] = 'AV01'
-            v['vod_play_url'] = str(vid) + '$' + str(vid)
+            v['vod_play_url'] = '%s$%s' % (ep, vid)
         return {'list': [v]}
 
     def playerContent(self, flag, id, vipFlags):
