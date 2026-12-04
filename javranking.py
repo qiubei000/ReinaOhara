@@ -1,6 +1,7 @@
-#javranking FongMi 蜘蛛 v1.0.0（Kavi，2026-12-04）
+#javranking FongMi 蜘蛛 v1.0.1（Kavi，2026-12-04）
 
 import gzip
+import hashlib
 import html as html_mod
 import http.client
 import http.cookiejar
@@ -11,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zlib
 
 try:
@@ -51,6 +53,17 @@ class Spider(BaseSpider):
                ('javdb-top250-2025', 'JAVDB TOP250 2025'),
                ('javdb-top250-2024', 'JAVDB TOP250 2024'),
                ('most-awarded-videos', '全站神作总榜')]
+    PIKPAK_CLIENT = 'YUMx5nI8ZU8Ap8pm'
+    PIKPAK_SALTS = ['fyZ4+p77W1U4zcWBUwefAIFhFxvADWtT1wzolCxhg9q7etmGUjXr',
+                    'uSUX02HYJ1IkyLdhINEFcCf7l2',
+                    'iWt97bqD/qvjIaPXB2Ja5rsBWtQtBZZmaHH2rMR41',
+                    '3binT1s/5a1pu3fGsN',
+                    '8YCCU+AIr7pg+yd7CkQEY16lDMwi8Rh4WNp5',
+                    'DYS3StqnAEKdGddRP8CJrxUSFh',
+                    'crquW+4',
+                    'ryKqvW9B9hly+JAymXCIfag5Z',
+                    'Hr08T/NDTX1oSJfHk90c',
+                    'i']
 
     def getName(self):
         return self.SITE_NAME
@@ -329,6 +342,7 @@ class Spider(BaseSpider):
             parts.append(desc)
         vod['vod_content'] = '\n'.join(parts)
         trailer = re.search(r'<source src="(https://static\.javranking\.cc/video/preview/\d+\.mp4)"', html)
+        pik = re.search(r'https://mypikpak\.com/s/([A-Za-z0-9_-]+)', html)
         stills = []
         seen = set()
         for u in re.findall(r'https://c0\.jdbstatic\.com/samples/[^"]+\.jpg', html):
@@ -340,6 +354,9 @@ class Spider(BaseSpider):
         if trailer:
             play_from.append('预告片')
             play_url.append('预告片$' + trailer.group(1))
+        if pik:
+            play_from.append('去码正片')
+            play_url.append('原画$pikpak://' + pik.group(1) + '/orig#高清$pikpak://' + pik.group(1) + '/t1080')
         if stills:
             play_from.append('剧照')
             play_url.append('图集$pics://' + '#'.join(stills))
@@ -414,6 +431,136 @@ class Spider(BaseSpider):
         return {'list': out, 'page': pg, 'pagecount': pagecount,
                 'limit': self.PER_PAGE, 'total': total}
 
+    def _md5(self, s):
+        return hashlib.md5(s.encode()).hexdigest()
+
+    def _pikpak_sign(self, dev, ts):
+        s = self.PIKPAK_CLIENT + 'undefined' + 'drive.mypikpak.com' + dev + ts
+        for salt in self.PIKPAK_SALTS:
+            s = self._md5(s + salt)
+        return '1.' + s
+
+    def _pikpak_headers(self, dev):
+        return {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36',
+                'Content-Type': 'application/json',
+                'Referer': 'https://mypikpak.com/',
+                'X-Device-Id': dev,
+                'X-Device-Name': 'PC-Chrome',
+                'X-Device-Model': 'chrome/158.0.0.0',
+                'X-Provider-Name': 'NONE',
+                'X-Platform-Version': '1',
+                'X-Client-Id': self.PIKPAK_CLIENT,
+                'X-Protocol-Version': '301',
+                'X-Net-Work-Type': 'NONE',
+                'X-Os-Version': 'Linux x86_64',
+                'X-Device-Sign': 'wdi10.' + dev + 'x' * 32,
+                'X-Sdk-Version': '8.1.4',
+                'X-Client-Version': '1.0.0',
+                'Accept-Language': 'en'}
+
+    def _pikpak_post(self, url, obj, headers):
+        body = json.dumps(obj).encode('utf-8')
+        sess = self._get_session()
+        if sess is not None:
+            try:
+                r = sess.post(url, data=body, headers=headers, timeout=self.TIMEOUT)
+                if r.status_code == 200:
+                    return r.json()
+            except Exception:
+                pass
+        try:
+            req = urllib.request.Request(url, data=body, headers=headers)
+            with self._get_opener().open(req, timeout=self.TIMEOUT) as resp:
+                return json.loads(resp.read().decode('utf-8', 'ignore'))
+        except Exception:
+            return {}
+
+    def _pikpak_get(self, url, headers):
+        sess = self._get_session()
+        if sess is not None:
+            try:
+                r = sess.get(url, headers=headers, timeout=self.TIMEOUT)
+                if r.status_code == 200:
+                    return r.json()
+            except Exception:
+                pass
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with self._get_opener().open(req, timeout=self.TIMEOUT) as resp:
+                return json.loads(resp.read().decode('utf-8', 'ignore'))
+        except Exception:
+            return {}
+
+    def _pikpak_url(self, share_id, kind):
+        html = self._get('https://mypikpak.com/s/' + share_id, referer='https://mypikpak.com/')
+        if not html:
+            return ''
+        m = re.search(r'<script type="application/json" data-nuxt-data="nuxt-app"[^>]*>(.*?)</script>', html, re.S)
+        if not m:
+            return ''
+        try:
+            data = json.loads(m.group(1))
+        except Exception:
+            return ''
+        share = None
+        for e in data:
+            if isinstance(e, dict) and 'pass_code_token' in e:
+                share = e
+                break
+        if not share:
+            return ''
+        try:
+            pct = data[share['pass_code_token']]
+            files = data[share['files']]
+            fo = data[files[0]]
+            file_id = data[fo['id']]
+        except Exception:
+            return ''
+        dev = uuid.uuid4().hex
+        ts = str(int(time.time() * 1000))
+        headers = self._pikpak_headers(dev)
+        body = {'client_id': self.PIKPAK_CLIENT,
+                'action': 'POST:/config/v1/activity_operation',
+                'device_id': dev,
+                'meta': {'captcha_sign': self._pikpak_sign(dev, ts),
+                         'client_version': 'undefined',
+                         'package_name': 'drive.mypikpak.com',
+                         'user_id': '',
+                         'timestamp': ts}}
+        init = self._pikpak_post('https://user.mypikpak.com/v1/shield/captcha/init', body, headers)
+        tok = init.get('captcha_token') or ''
+        if not tok:
+            return ''
+        headers2 = dict(headers)
+        headers2['X-Captcha-Token'] = tok
+        headers2['X-User-Id'] = ''
+        url = ('https://api-drive.mypikpak.com/drive/v1/share/file_info?share_id=' + share_id +
+               '&file_id=' + file_id + '&pass_code_token=' + urllib.parse.quote(pct))
+        info = self._pikpak_get(url, headers2)
+        try:
+            medias = info['file_info']['medias']
+        except Exception:
+            return ''
+        want = 'Original' if kind == 'orig' else '1080P'
+        for media in medias:
+            if media.get('media_name') == want:
+                try:
+                    return media['link']['url']
+                except Exception:
+                    return ''
+        return ''
+
     def playerContent(self, flag, id, vipFlags):
+        if isinstance(id, str) and id.startswith('pikpak://'):
+            rest = id[len('pikpak://'):]
+            if '/' in rest:
+                sid, kind = rest.rsplit('/', 1)
+            else:
+                sid, kind = rest, 'orig'
+            url = self._pikpak_url(sid, kind)
+            if url:
+                return {'parse': 0, 'url': url,
+                        'header': {'User-Agent': self.UA, 'Referer': 'https://mypikpak.com/'}}
+            return {'parse': 0, 'url': '', 'header': {'User-Agent': self.UA}}
         return {'parse': 0, 'url': id,
                 'header': {'User-Agent': self.UA, 'Referer': self.BASE + '/'}}
