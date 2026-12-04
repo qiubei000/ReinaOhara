@@ -1,4 +1,4 @@
-#Javtiful FongMi 蜘蛛 v1.0.0（Kavi，2026-12-04）
+#Javtiful FongMi 蜘蛛 v1.0.1（Kavi，2026-12-04）
 
 import gzip
 import html
@@ -74,6 +74,29 @@ class Spider(BaseSpider):
     def _fetch(self, url, data=None, headers=None):
         last = None
         best = b''
+        if data is None:
+            net = getattr(self, 'net', None)
+            if net is not None and hasattr(net, 'req'):
+                try:
+                    h = {'User-Agent': self.UA, 'Referer': self.HOST + '/main',
+                         'Accept': 'text/html,application/json,*/*', 'Accept-Encoding': 'gzip'}
+                    if headers:
+                        h.update(headers)
+                    resp = net.req(url, {'headers': h, 'timeout': self.TIMEOUT * 1000, 'buffer': 3})
+                    if resp is not None:
+                        code = int(resp.get('code') or 0)
+                        raw = resp.get('content') or b''
+                        if isinstance(raw, str):
+                            raw = raw.encode('utf-8', 'ignore')
+                        if code == 200 and raw:
+                            head = resp.get('headers') or {}
+                            enc = ''
+                            for k, v in head.items():
+                                if str(k).lower() == 'content-encoding':
+                                    enc = str(v).lower()
+                            return self._decode(raw, enc)
+                except Exception:
+                    pass
         for attempt in range(4):
             try:
                 req = urllib.request.Request(url, data=data)
