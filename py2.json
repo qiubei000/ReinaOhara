@@ -768,6 +768,26 @@
    "quickSearch": 1,
    "filterable": 1,
    "ext": ""
+  },
+  {
+   "key": "javtiful.py",
+   "name": "Javtiful",
+   "type": 3,
+   "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/javtiful.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1,
+   "ext": ""
+  },
+  {
+   "key": "javguru.py",
+   "name": "Jav Guru",
+   "type": 3,
+   "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/javguru.py",
+   "searchable": 1,
+   "quickSearch": 1,
+   "filterable": 1,
+   "ext": ""
   }
  ]
 }
