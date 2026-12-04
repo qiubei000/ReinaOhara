@@ -768,16 +768,6 @@
    "quickSearch": 1,
    "filterable": 1,
    "ext": ""
-  },
-  {
-   "key": "javranking2.py",
-   "name": "javranking2",
-   "type": 3,
-   "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/javranking2.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "ext": ""
   }
  ]
 }
