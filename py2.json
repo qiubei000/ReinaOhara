@@ -771,7 +771,7 @@
   },
   {
    "key": "javranking2.py",
-   "name": "javranking",
+   "name": "javranking2",
    "type": 3,
    "api": "https://gh-proxy.org/https://raw.githubusercontent.com/qiubei000/ReinaOhara/main/javranking2.py",
    "searchable": 1,

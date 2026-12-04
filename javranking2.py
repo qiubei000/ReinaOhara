@@ -1,4 +1,4 @@
-#javranking FongMi 蜘蛛 v1.0.1（Kavi，2026-12-04）
+#javranking2 FongMi 蜘蛛 v1.0.2（Kavi，2026-12-04）
 
 import gzip
 import hashlib
@@ -32,7 +32,7 @@ except ImportError:
 
 
 class Spider(BaseSpider):
-    SITE_NAME = 'javranking'
+    SITE_NAME = 'javranking2'
     BASE = 'https://javranking.cc'
     LOCALE = '/zh-hans'
     UA = ('Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
